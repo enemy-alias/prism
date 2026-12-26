@@ -8,20 +8,19 @@ jobs:
   look:
     strategy: { fail-fast: false, matrix: { os: [macos-15, macos-26, macos-15-intel] } }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 6
+    timeout-minutes: 9
     steps:
       - uses: actions/checkout@v4
       - name: Host
         run: |
-          clang++ -std=c++17 -fobjc-arc tests/mac/host.mm -o host -framework Cocoa -framework AudioToolbox -framework CoreAudioKit -framework AVFoundation
-          C=~/Library/Audio/Plug-Ins/Components; mkdir -p $C out
-          for V in build-3 build-2; do
-            echo "== $V"; rm -rf $C/PRISM.component; curl -fsSL -o p.zip https://github.com/enemy-alias/prism/releases/download/$V/PRISM-AU.zip; ditto -x -k p.zip $C/; killall -9 AudioComponentRegistrar || true; sleep 2; mkdir -p out/$V
-            ./host out/$V > out/$V/log.txt 2>&1 & H=$!
-            for i in $(seq 1 45); do kill -0 $H 2>/dev/null || break; sleep 1; if [ $i = 12 ] || [ $i = 30 ]; then ps aux | grep -iE "AUHosting|[.]/host" | grep -v grep; for P in $H $(pgrep -f AUHosting); do sample $P 2 -file out/$V/sample-$i-$P.txt >/dev/null 2>&1 || sudo sample $P 2 -file out/$V/sample-$i-$P.txt >/dev/null 2>&1 || true; done; fi; done
-            kill -9 $H 2>/dev/null || true; cat out/$V/log.txt
-          done
-          ls ~/Library/Logs/DiagnosticReports; cp ~/Library/Logs/DiagnosticReports/*.ips out/ 2>/dev/null || true
+          clang++ -std=c++17 -fobjc-arc tests/mac/live.mm -o live -framework Cocoa -framework AudioToolbox -framework CoreAudioKit
+          C=~/Library/Audio/Plug-Ins/Components; mkdir -p $C out; system_profiler SPDisplaysDataType | grep -i resol || true
+          for V in $(cat tests/mac/builds); do for Z in 0.7 2; do
+            echo "== $V at size $Z"; rm -rf $C/PRISM.component; curl -fsSL -o p.zip https://github.com/enemy-alias/prism/releases/download/$V/PRISM-AU.zip; ditto -x -k p.zip $C/; killall -9 AudioComponentRegistrar AUHostingServiceXPC_arrow AUHostingServiceXPC || true; sleep 2
+            find ~/Library -name "PRISM*settings*" 2>/dev/null | while read F; do sed -i '' "s/name=.scale. val=.[0-9.]*./name=\\"scale\\" val=\\"$Z\\"/" "$F"; cat "$F"; done
+            ./live out/$V-$Z > out/$V-$Z.txt 2>&1 & H=$!; for i in $(seq 1 40); do kill -0 $H 2>/dev/null || break; sleep 1; if [ $i = 7 ]; then for P in $(pgrep -f AUHosting); do sudo sample $P 2 -file out/$V-$Z-$P.sample.txt >/dev/null 2>&1 || true; done; fi; done; kill -9 $H 2>/dev/null || true; cat out/$V-$Z.txt
+          done; done
+          sudo chown -R $(whoami) out; ls ~/Library/Logs/DiagnosticReports; cp ~/Library/Logs/DiagnosticReports/*.ips out/ 2>/dev/null || true
       - name: Results
         if: always()
         run: cd out && git init -q -b host-out-${{ matrix.os }} && git add -A && git -c user.name=ci -c user.email=ci@localhost commit -qm results && git push -qf https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git host-out-${{ matrix.os }}
