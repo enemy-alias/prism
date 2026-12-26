@@ -6,25 +6,22 @@ on:
 permissions: { contents: write }
 jobs:
   look:
-    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-14, macos-26] } }
+    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-26, macos-15-intel] } }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
       - name: Host
         run: |
-          mkdir -p out && clang++ -std=c++17 -fobjc-arc tests/mac/host.mm -o host -framework Cocoa -framework AudioToolbox -framework CoreAudioKit -framework AVFoundation
-          C=~/Library/Audio/Plug-Ins/Components; mkdir -p $C
-          for V in build-2 build-3; do echo "== $V"; rm -rf $C/PRISM.component; curl -fsSL -o p.zip https://github.com/enemy-alias/prism/releases/download/$V/PRISM-AU.zip; ditto -x -k p.zip $C/; killall -9 AudioComponentRegistrar || true; sleep 2; mkdir -p out/$V; perl -e 'alarm 120; exec @ARGV' ./host out/$V || echo "exit $?"; done
-          mkdir -p n; ditto -x -k p.zip n; curl -fsSL -o a.zip https://github.com/enemy-alias/prism/releases/download/build-2/PRISM-AU.zip
-          printf 'for f in Info.plist PkgInfo MacOS/PRISM _CodeSignature/CodeResources; do cat n/PRISM.component/Contents/$f > ~/Library/Audio/Plug-Ins/Components/PRISM.component/Contents/$f; done\n' > inplace.sh
-          printf 'for f in Info.plist PkgInfo MacOS/PRISM _CodeSignature/CodeResources; do T=~/Library/Audio/Plug-Ins/Components/PRISM.component/Contents/$f; cp n/PRISM.component/Contents/$f $T.new; mv -f $T.new $T; done\n' > swap.sh
-          for M in "in place, then a fresh host" "in place, host running" "replaced, host running"; do echo "== 1.0 to 1.1, $M"; rm -rf $C/PRISM.component; ditto -x -k a.zip $C/; killall -9 AudioComponentRegistrar || true; sleep 2; D="out/$(echo $M | tr -d ', ')"; mkdir -p "$D"; case "$M" in *fresh*) mkdir -p out/first; ./host out/first | tail -1 || true; sh inplace.sh; codesign -vv $C/PRISM.component || true; perl -e 'alarm 120; exec @ARGV' ./host "$D" || echo "exit $?";; *place*) perl -e 'alarm 120; exec @ARGV' ./host "$D" "sh inplace.sh" || echo "exit $?";; *) perl -e 'alarm 120; exec @ARGV' ./host "$D" "sh swap.sh" || echo "exit $?";; esac; done
-          find ~/Library -name "PRISM.settings" -exec cat {} \; || true; ls ~/Library/Logs/DiagnosticReports || true; for f in ~/Library/Logs/DiagnosticReports/*.ips; do grep -m3 -E "termination|exception|CODESIGN" "$f" | cut -c1-600; done || true
-      - name: Pictures
+          clang++ -std=c++17 -fobjc-arc tests/mac/host.mm -o host -framework Cocoa -framework AudioToolbox -framework CoreAudioKit -framework AVFoundation
+          C=~/Library/Audio/Plug-Ins/Components; mkdir -p $C out
+          for V in build-3 build-2; do
+            echo "== $V"; rm -rf $C/PRISM.component; curl -fsSL -o p.zip https://github.com/enemy-alias/prism/releases/download/$V/PRISM-AU.zip; ditto -x -k p.zip $C/; killall -9 AudioComponentRegistrar || true; sleep 2; mkdir -p out/$V
+            ./host out/$V > out/$V/log.txt 2>&1 & H=$!
+            for i in $(seq 1 45); do kill -0 $H 2>/dev/null || break; sleep 1; if [ $i = 12 ] || [ $i = 30 ]; then ps aux | grep -iE "AUHosting|[.]/host" | grep -v grep; for P in $H $(pgrep -f AUHosting); do sample $P 2 -file out/$V/sample-$i-$P.txt >/dev/null 2>&1 || sudo sample $P 2 -file out/$V/sample-$i-$P.txt >/dev/null 2>&1 || true; done; fi; done
+            kill -9 $H 2>/dev/null || true; cat out/$V/log.txt
+          done
+          ls ~/Library/Logs/DiagnosticReports; cp ~/Library/Logs/DiagnosticReports/*.ips out/ 2>/dev/null || true
+      - name: Results
         if: always()
-        run: |
-          mkdir pics && cd pics && cp -R ../out/* . && git init -q -b host-out-${{ matrix.os }} && git add -A && git -c user.name=ci -c user.email=ci@localhost commit -qm pictures && git push -qf https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git host-out-${{ matrix.os }}
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: "host-${{ matrix.os }}", path: out }
+        run: cd out && git init -q -b host-out-${{ matrix.os }} && git add -A && git -c user.name=ci -c user.email=ci@localhost commit -qm results && git push -qf https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git host-out-${{ matrix.os }}
