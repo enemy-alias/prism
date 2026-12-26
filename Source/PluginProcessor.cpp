@@ -8,7 +8,6 @@ static const juce::String dataPrefix { "Application Support/" };
 #else
 static const juce::String dataPrefix;
 #endif
-namespace { bool keepsOwnValue (int i) { return i == pDeviance || i == pLevel || i == pBend; } }     // not changed by presets, Undo, or Dice
 
 Processor::Processor() : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true))
 {

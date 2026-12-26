@@ -24,9 +24,10 @@ int main (int argc, char** argv)
     p.playProgression (true); check (run (30) > 0.02f, "progression plays"); check (p.progressionStep() == 0, "progression step"); p.playProgression (false); run (200);
     for (int i = 0; i < p.presetNames().size(); ++i) { p.loadPreset (i); run (4, on (50)); const float pk = run (40); check (pk > 0.02f && pk < 1.0f, "preset " + p.presetNames()[i] + " " + String (pk)); run (2, off (50)); }
 
+    { p.setValue (pChordOn, 0); p.loadPreset (3); check (p.value (pChordOn) < 0.5f, "a preset keeps Notes mode"); p.dice(); check (p.value (pChordOn) < 0.5f, "dice keeps Notes mode"); p.setValue (pChordOn, 1); }
     // pictures
     p.loadPreset (0); std::unique_ptr<AudioProcessorEditor> ed (p.createEditor()); auto* e = dynamic_cast<Editor*> (ed.get()); e->setSize (1180, 760); e->addToDesktop (0); e->setVisible (true);
     auto shot = [&] (const String& n, int key) { if (key > 0) run (1, on (key)); double worst = 0; for (int i = 0; i < 40; ++i) { run (3); const double t = Time::getMillisecondCounterHiRes(); e->step(); worst = jmax (worst, Time::getMillisecondCounterHiRes() - t); } const double t0 = Time::getMillisecondCounterHiRes(); const Image im = e->createComponentSnapshot (e->getLocalBounds(), true, 1.5f); std::cout << n << ": frame " << String (worst, 1) << " ms, paint " << String (Time::getMillisecondCounterHiRes() - t0, 1) << " ms" << std::endl; const File f = out.getChildFile (n + ".png"); f.deleteFile(); FileOutputStream os (f); PNGImageFormat().writeImageToStream (im, os); if (key > 0) run (1, off (key)); };
-    e->show (false); shot ("play_idle", 0); shot ("play", 53); static const char* const pg[] = { "layers", "chords", "grains", "matter", "effects" }; for (int i = 0; i < 5; ++i) { e->show (true, i); shot (String ("design_") + pg[i], 48); }
+    e->show (false); shot ("play_idle", 0); shot ("play", 53); p.setValue (pChordOn, 0); run (2, on (60)); run (2, on (64)); shot ("play_notes", 67); run (2, off (60)); run (2, off (64)); p.setValue (pChordOn, 1); static const char* const pg[] = { "layers", "chords", "grains", "matter", "effects" }; for (int i = 0; i < 5; ++i) { e->show (true, i); shot (String ("design_") + pg[i], 48); }
     ed = nullptr; std::cout << (fails ? String (fails) + " FAILED" : String ("all plug-in checks passed")) << std::endl; return fails ? 1 : 0;
 }

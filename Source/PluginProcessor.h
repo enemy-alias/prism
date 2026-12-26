@@ -7,6 +7,9 @@
 
 namespace prism
 {
+// Kept as the player set them: presets, Dice, and Undo leave these alone.
+inline bool keepsOwnValue (int i) { return i == pDeviance || i == pLevel || i == pBend || i == pChordOn; }
+
 class HostParam : public juce::AudioProcessorParameterWithID
 {
 public:

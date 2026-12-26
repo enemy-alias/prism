@@ -43,7 +43,7 @@ void Engine::allNotesOff (bool hard)
     }
 }
 
-void Engine::startVoice (int key, int tone, int note, float vel, int delay)
+void Engine::startVoice (int key, int tone, int note, float vel, int delay, bool single, bool lowest)
 {
     Voice* best = nullptr; float bs = 1.0e9f;
     for (auto& v : voices)
@@ -53,7 +53,7 @@ void Engine::startVoice (int key, int tone, int note, float vel, int delay)
     }
     Voice& v = *best;
     if (v.on) { declickL += v.lastL; declickR += v.lastR; if (v.gate) toneEvents.push ({ v.note, 0, false, beatNow(), v.key }); }
-    v.on = v.gate = true; v.started = false; v.sustained = false; v.key = key; v.tone = tone; v.note = note; v.vel = vel; v.delay = delay; v.age = ++ageCounter; v.seed = rng.next(); v.rnd = rng.bi(); v.level = 1; v.lastL = v.lastR = 0;
+    v.on = v.gate = true; v.started = false; v.sustained = false; v.single = single; v.lowest = lowest; v.key = key; v.tone = tone; v.note = note; v.vel = vel; v.delay = delay; v.age = ++ageCounter; v.seed = rng.next(); v.rnd = rng.bi(); v.level = 1; v.lastL = v.lastR = 0;
     const float h = smooth[pHuman]; v.cents = rng.bi() * 5.0f * h; v.goal = midiToHz ((float) note);
     v.freq = (real[pGlide] > 1.0f && lastFreq[tone] > 0) ? lastFreq[tone] : v.goal; lastFreq[tone] = v.goal;
     for (int l = 0; l < kLayers; ++l) { v.layOn[l] = false; v.env[l].kill(); v.lg[l] = v.rg[l] = 0; }
@@ -73,13 +73,19 @@ void Engine::noteOn (int key, float vel)
         Tones m; for (int t = 0; t < kTones; ++t) m[(size_t) t] = shared.chords[key % 12][t].load (std::memory_order_relaxed);
         notes = voiceChord (key, m, (int) pval (target, pInversion), (int) pval (target, pSpread), target[pLeading] > 0.5f, prevChord); prevChord = notes;
     }
-    else notes[0] = key;
+    const bool single = target[pChordOn] <= 0.5f; bool lowest = true;
+    if (single)
+    {
+        // Notes mode: one key, one note. Only the lowest held key keeps the Bass layer, so chords played by hand stay clear.
+        notes[0] = key; for (int k = 0; k < key; ++k) if (heldKeys[k].load (std::memory_order_relaxed) != 0) { lowest = false; break; }
+        if (lowest) for (auto& v : voices) if (v->on && v->gate && v->single && v->key > key) { v->lowest = false; v->env[2].off(); }
+    }
     int cnt = 0; for (int x : notes) cnt += x != kNoTone;
     const float strum = pval (target, pStrum) * 0.001f * sr, h = target[pHuman]; const int dir = (int) pval (target, pStrumDir);
     for (int i = 0; i < cnt; ++i)
     {
         const float place = cnt < 2 ? 0.0f : dir == 0 ? (float) i / (float) (cnt - 1) : dir == 1 ? 1.0f - (float) i / (float) (cnt - 1) : rng.uni();
-        startVoice (key, i, notes[(size_t) i], clampf (vel * (1 + 0.22f * h * rng.bi()), 0.02f, 1.0f), (int) (place * strum + rng.uni() * h * 0.014f * sr));
+        startVoice (key, i, notes[(size_t) i], clampf (vel * (1 + 0.22f * h * rng.bi()), 0.02f, 1.0f), (int) (place * strum + rng.uni() * h * (single ? 0.0f : 0.014f) * sr), single, lowest);
     }
 }
 void Engine::releaseKey (int key)
@@ -245,12 +251,14 @@ void Engine::renderVoice (Voice& v, float* L, float* R, int n)
     const float f = v.freq * std::exp2 ((bend * real[pBend] + v.cents * 0.01f) / 12.0f);
     const float velGain = 0.28f + 0.72f * v.vel * std::sqrt (v.vel);
 
+    // In Notes mode a column plays at its loudest chord-note level, centred, so every layer in the sound is heard.
+    int row[kColumns]; for (int c = 0; c < kColumns; ++c) { row[c] = v.tone; if (v.single) for (int t = 0; t < kTones; ++t) if (q[mixP (t, c, 0)] > q[mixP (row[c], c, 0)]) row[c] = t; }
     alignas (16) float sumL[kTick] {}, sumR[kTick] {}; float a[kTick], b[kTick]; bool alive = false;
     for (int l = 0; l < kLayers; ++l)
     {
-        const float lv = q[layerP (l, LLevel)], mx = q[mixP (v.tone, l, 0)]; const float g = lv * lv * mx * mx * 2.2f * velGain * 0.35f;
+        const float lv = q[layerP (l, LLevel)], mx = v.single && l == 2 && ! v.lowest && ! v.layOn[2] ? 0.0f : q[mixP (row[l], l, 0)]; const float g = lv * lv * mx * mx * 2.2f * velGain * 0.35f;
         LayerSettings ls { (int) q[layerP (l, LSound)], q[layerP (l, LColour)], q[layerP (l, LShape)], q[layerP (l, LWidth)], q[layerP (l, LDecay)] };
-        const float fl = f * std::exp2 (q[layerP (l, LOct)] + q[mixP (v.tone, l, 1)] / 1200.0f);
+        const float fl = f * std::exp2 (q[layerP (l, LOct)] + q[mixP (row[l], l, 1)] / 1200.0f);
         if (! v.layOn[l])
         {
             if (g < 1.0e-5f || (! v.gate && ! first)) continue;
@@ -260,20 +268,20 @@ void Engine::renderVoice (Voice& v, float* L, float* R, int n)
         e.set (q[layerP (l, LAttack)], q[layerP (l, LDecay)], q[layerP (l, LSustain)], q[layerP (l, LRelease)], sr); if (! v.gate && e.st != Adsr::Release && e.v > 0.02f) e.off();
         if (! v.gate && first && e.st == Adsr::Attack && e.ca < 0.02f) e.off();
         alive = true; ls.sound = v.lay[l].sound; v.lay[l].render (a, b, n, clampf (fl, 16, sr * 0.45f), clampf (fl, 16, sr * 0.45f), ls, sr);
-        const float pan = q[mixP (v.tone, l, 2)], gl = g * std::sqrt (0.5f * (1 - pan)) * 1.414f, gr = g * std::sqrt (0.5f * (1 + pan)) * 1.414f; const float il = (gl - v.lg[l]) / (float) n, ir = (gr - v.rg[l]) / (float) n;
+        const float pan = v.single ? 0.0f : q[mixP (v.tone, l, 2)], gl = g * std::sqrt (0.5f * (1 - pan)) * 1.414f, gr = g * std::sqrt (0.5f * (1 + pan)) * 1.414f; const float il = (gl - v.lg[l]) / (float) n, ir = (gr - v.rg[l]) / (float) n;
         if (first) { v.lg[l] = gl; v.rg[l] = gr; }
         for (int i = 0; i < n; ++i) { const float ev = e.next(); if (! first) { v.lg[l] += il; v.rg[l] += ir; } sumL[i] += a[i] * ev * v.lg[l]; sumR[i] += b[i] * ev * v.rg[l]; }
     }
     // grains
     {
-        const float lv = q[pGrainLevel], mx = q[mixP (v.tone, 5, 0)], g = lv * lv * mx * mx * 2.2f * velGain * 0.35f * 1.25f;
+        const float lv = q[pGrainLevel], mx = q[mixP (row[5], 5, 0)], g = lv * lv * mx * mx * 2.2f * velGain * 0.35f * 1.25f;
         if (! v.grainOn && g > 1.0e-5f && (v.gate || first)) { v.grainOn = true; v.grain.start (v.seed ^ 0x5bd1e995u); v.genv.on(); }
         if (v.grainOn && v.genv.active())
         {
             v.genv.set (q[pGrainAttack], 0.5f, 1, q[pGrainRelease], sr); if (! v.gate && v.genv.st != Adsr::Release && v.genv.v > 0.02f) v.genv.off();
             const GrainSettings gs { q[pGrainMorph], q[pGrainPosA], q[pGrainPosB], q[pGrainScan], q[pGrainSize] * 0.001f, q[pGrainDensity], q[pGrainSpray], q[pGrainPitch], q[pGrainOctave], q[pGrainReverse], q[pGrainWidth], q[pGrainColour] };
-            v.grain.render (a, b, n, f * std::exp2 (q[mixP (v.tone, 5, 1)] / 1200.0f), gs, smp[0], smp[1], sr, [this] (const GrainEvent& e) { ++grainCount; grainEvents.push (e); });
-            alive = true; const float pan = q[mixP (v.tone, 5, 2)], gl = g * std::sqrt (0.5f * (1 - pan)) * 1.414f, gr = g * std::sqrt (0.5f * (1 + pan)) * 1.414f; const float il = (gl - v.ggl) / (float) n, ir = (gr - v.ggr) / (float) n;
+            v.grain.render (a, b, n, f * std::exp2 (q[mixP (row[5], 5, 1)] / 1200.0f), gs, smp[0], smp[1], sr, [this] (const GrainEvent& e) { ++grainCount; grainEvents.push (e); });
+            alive = true; const float pan = v.single ? 0.0f : q[mixP (v.tone, 5, 2)], gl = g * std::sqrt (0.5f * (1 - pan)) * 1.414f, gr = g * std::sqrt (0.5f * (1 + pan)) * 1.414f; const float il = (gl - v.ggl) / (float) n, ir = (gr - v.ggr) / (float) n;
             for (int i = 0; i < n; ++i) { const float ev = v.genv.next(); v.ggl += il; v.ggr += ir; sumL[i] += a[i] * ev * v.ggl; sumR[i] += b[i] * ev * v.ggr; }
         }
     }
@@ -297,12 +305,12 @@ void Engine::renderVoice (Voice& v, float* L, float* R, int n)
 
 float measureTrim (const Patch& src, const std::array<const SampleData*, 2 + kLayers>& samples)
 {
-    constexpr float rate = 32000; auto e = std::make_unique<Engine>(); Patch p = src; p.trim = 0; p.set (pLevel, 0); p.set (pStrum, 0); p.set (pHuman, 0); e->prepare (rate); loadPatch (*e, p, samples); e->snapParams();
+    constexpr float rate = 32000; auto e = std::make_unique<Engine>(); Patch p = src; p.trim = 0; p.set (pLevel, 0); p.set (pStrum, 0); p.set (pHuman, 0); p.set (pChordOn, 1); e->prepare (rate); loadPatch (*e, p, samples); e->snapParams();
     const int win = (int) (0.2f * rate); std::vector<float> L ((size_t) win), R ((size_t) win); Svf hp, shelf; hp.set (90, 0.7f, rate); shelf.set (1700, 0.7f, rate); float loud = 0, peak = 0;
-    const bool chord = p.get (pChordOn) > 0.5f; int down = -1;
+    int down = -1;
     for (int w = 0; w < 11; ++w)
     {
-        if (w == 0 || w == 6) { if (down >= 0) e->noteOff (down); const int pc = std::max (0, p.progKey[w == 0 ? 0 : 1]); down = (chord ? 48 : 72) + pc; if (pc > 7) down -= 12; e->noteOn (down, 0.8f); }
+        if (w == 0 || w == 6) { if (down >= 0) e->noteOff (down); const int pc = std::max (0, p.progKey[w == 0 ? 0 : 1]); down = 48 + pc; if (pc > 7) down -= 12; e->noteOn (down, 0.8f); }
         e->render (L.data(), R.data(), win); float s = 0;
         for (int i = 0; i < win; ++i) { float x = hp.hp (0.5f * (L[(size_t) i] + R[(size_t) i])); x += 0.5f * shelf.hp (x); s += x * x; peak = std::max (peak, std::fabs (L[(size_t) i])); }
         loud = std::max (loud, s / (float) win);

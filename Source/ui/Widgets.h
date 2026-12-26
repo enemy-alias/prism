@@ -28,7 +28,7 @@ struct ParamControl : Component, Ticker, ModTarget
     void report() { host.readout (fullName (index), valueText (index, p().norm (index), isSynced (p(), index))); }
     void mouseEnter (const MouseEvent&) override { over = true; report(); repaint(); }
     void mouseExit (const MouseEvent&) override { over = false; host.readout ({}, {}); repaint(); }
-    void begin() { p().checkpoint(); p().param (index).beginChangeGesture(); dragging = true; }
+    void begin() { if (! keepsOwnValue (index)) p().checkpoint(); p().param (index).beginChangeGesture(); dragging = true; }
     void end() { if (dragging) { p().param (index).endChangeGesture(); dragging = false; repaint(); } }
     void put (float n) { p().setNorm (index, jlimit (0.0f, 1.0f, n)); report(); }
     void mouseDoubleClick (const MouseEvent&) override { begin(); put (params()[(size_t) index].norm (params()[(size_t) index].def)); end(); }

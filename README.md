@@ -22,6 +22,7 @@ All voices pass through 5 reorderable effects: shimmer reverb, multiband OTT, sp
 
 | Control | Action |
 |---|---|
+| Chords, Notes | Chords: one key plays a chord. Notes: one key plays one note, with every layer; the lowest held key carries the Bass layer. Presets and Dice keep the mode. |
 | Pad | Drag for X and Y. Scroll or Shift-drag for Overtones. Click a corner name to change its material. |
 | Dice | Rerolls every unlocked module. A module's own die rerolls that module only. User samples are never replaced. |
 | Deviance | 0% gives micro-variations. 100% allows any value, key, scale, and chord. |

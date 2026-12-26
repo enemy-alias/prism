@@ -88,7 +88,7 @@ inline std::vector<Patch> factoryPresets()
         .matter (18, 19, 22, 21, 0.6f, 0.5f, 0.45f, 0.6f, 0.6f, 0.15f, 1).grain (4, 9, 0.6f, 260, 12, 0.4f, 0.5f, 0.45f, 0.4f, 2).harmony (7, 2, 1, { 0, 4, 1, 5, 0, 4, 2, 1 }, 2).reverb (0.75f, 6, 0.4f, 0.36f).ott (0.08f).delay (0.1f).p);
     v.push_back (B ("Rubber candy").use (Ba, Low4, 0.6f).use (Pl, Top, 0.6f).use (Be, Top, 0.4f).sound (Ba, 6, 0.55f, 0.45f, 0.002f, 0.5f, 0.2f, 0.15f).set (layerP (2, LOct), 0).sound (Pl, 5, 0.7f, 0.6f).sound (Be, 7, 0.6f, 0.5f)
         .matter (35, 42, 40, 44, 0.4f, 0.4f, 0.5f, 0.45f, 0.6f).harmony (5, 4, 1, { 0, 6, 3, 0, 0, 6, 1, 4 }, 0).reverb (0.35f, 1.2f, 0.2f, 0.16f).ott (0.45f).sat (0.3f).chorus (0.3f).delay (0.12f).p);
-    v.push_back (B ("Wavefold lead").use (Sy, Root, 0.95f).use (Vo, Root, 0.5f).use (Be, Root, 0.6f).set (pChordOn, 0).set (pGlide, 70).sound (Sy, 7, 0.75f, 0.5f, 0.004f, 0.8f, 0.85f, 0.25f).sound (Vo, 0, 0.8f, 0.7f, 0.01f, 0.6f, 0.7f, 0.25f).sound (Be, 1, 0.7f, 0.5f)
+    v.push_back (B ("Wavefold lead").use (Sy, Root, 0.95f).use (Vo, Root, 0.5f).use (Be, Root, 0.6f).set (pGlide, 70).sound (Sy, 7, 0.75f, 0.5f, 0.004f, 0.8f, 0.85f, 0.25f).sound (Vo, 0, 0.8f, 0.7f, 0.01f, 0.6f, 0.7f, 0.25f).sound (Be, 1, 0.7f, 0.5f)
         .matter (0, 17, 43, 6, 0.4f, 0.7f, 0.6f, 0.5f, 0.6f, 0.4f).harmony (0, 0, 2, { 3, 4, 2, 5, 3, 4, 0, 2 }).reverb (0.45f, 2, 0.35f, 0.24f).ott (0.5f).sat (0.3f).delay (0.22f, 0.4f, 0.62f).route (SLfo1, layerP (0, LShape), 0.15f).p);
     return v;
 }

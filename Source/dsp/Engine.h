@@ -63,14 +63,14 @@ public:
 private:
     struct Voice
     {
-        bool on = false, gate = false, started = false, sustained = false; int key = 0, tone = 0, note = 0, delay = 0; float vel = 0, freq = 0, goal = 0, cents = 0, rnd = 0, level = 0, lastL = 0, lastR = 0;
+        bool on = false, gate = false, started = false, sustained = false, single = false, lowest = true; int key = 0, tone = 0, note = 0, delay = 0; float vel = 0, freq = 0, goal = 0, cents = 0, rnd = 0, level = 0, lastL = 0, lastR = 0;
         uint32_t age = 0, seed = 0; LayerVoice lay[kLayers]; Adsr env[kLayers]; bool layOn[kLayers] {}; float lg[kLayers] {}, rg[kLayers] {};
         GrainVoice grain; Adsr genv; bool grainOn = false; float ggl = 0, ggr = 0; MatterVoice mat; bool struck = false; uint32_t matVersion = 0; float matF = 0; Adsr menv[2]; float lfoPh[3] {}; int lfoN[3] {};
         float mlvl = 0;
     };
     void renderTick (float* L, float* R, int n);
     void renderVoice (Voice& v, float* L, float* R, int n);
-    void startVoice (int key, int tone, int note, float vel, int delay);
+    void startVoice (int key, int tone, int note, float vel, int delay, bool single, bool lowest);
     void releaseKey (int key);
     float lfoValue (int i, double ph, int cyc, uint32_t seed) const;
     void sources (const Voice* v, float* s) const;

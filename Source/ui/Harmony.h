@@ -5,6 +5,21 @@ namespace prism::ui
 {
 inline String chordLabel (Processor& p, int pc) { return p.value (pChordOn) > 0.5f ? String (chordName (pc, p.meta.chords[(size_t) pc], keyUsesFlats (p.meta.key, p.meta.scale))) : String (noteName (pc, keyUsesFlats (p.meta.key, p.meta.scale))); }
 
+inline bool chordMode (Processor& p) { return p.value (pChordOn) > 0.5f; }
+inline String keyName (Processor& p, int k) { return String (noteName (k % 12, keyUsesFlats (p.meta.key, p.meta.scale))) + String (k / 12 - 2); }
+
+// Play mode: one key plays a chord, or one key plays one note.
+struct ModeSwitch : Component, Ticker
+{
+    Host& host; bool chord = true; int over = -1; ModeSwitch (Host& h) : host (h) { host.addTicker (this); setTitle ("Play mode"); } ~ModeSwitch() override { host.removeTicker (this); }
+    void tick() override { const bool c = chordMode (host.proc()); if (c != chord) { chord = c; repaint(); } }
+    Rectangle<float> part (int i) const { return getLocalBounds().toFloat().withWidth ((float) getWidth() * 0.5f).translated ((float) (i * getWidth()) * 0.5f, 0).reduced (1); }
+    void paint (Graphics& g) override { for (int i = 0; i < 2; ++i) { const bool on = chord == (i == 0); g.setColour (on ? col::ink : Colours::white.withAlpha (over == i ? 0.9f : 0.5f)); g.fillRoundedRectangle (part (i), 8); g.setColour (on ? Colours::white : col::ink); g.setFont (bold (14)); g.drawText (i == 0 ? "Chords" : "Notes", part (i), Justification::centred, false); } }
+    void mouseMove (const MouseEvent& e) override { const int o = e.x < getWidth() / 2 ? 0 : 1; if (o != over) { over = o; host.readout (o == 0 ? "Chords" : "Notes", o == 0 ? "One key plays a chord" : "One key plays one note"); repaint(); } }
+    void mouseExit (const MouseEvent&) override { over = -1; host.readout ({}, {}); repaint(); }
+    void mouseDown (const MouseEvent& e) override { auto& q = host.proc().param (pChordOn); q.beginChangeGesture(); q.setValueNotifyingHost (e.x < getWidth() / 2 ? 1.0f : 0.0f); q.endChangeGesture(); tick(); host.changed(); }
+};
+
 struct Keyboard : Component, Ticker
 {
     Host& host; int lo = 36, octs = 3, down = -1; uint32 sig = 1; std::array<float, 128> glow {};
@@ -15,7 +30,7 @@ struct Keyboard : Component, Ticker
         static const float wx[12] = { 0, 0.62f, 1, 1.72f, 2, 3, 3.60f, 4, 4.67f, 5, 5.74f, 6 }; const float w = (float) getWidth() / (float) (octs * 7), x = ((float) ((k - lo) / 12) * 7 + wx[k % 12]) * w; return black (k) ? Rectangle<float> (x, 0, w * 0.64f, (float) getHeight() * 0.58f) : Rectangle<float> (x, 0, w, (float) getHeight());
     }
     int keyAt (Point<float> q) const { for (int b = 1; b >= 0; --b) for (int k = lo; k < lo + octs * 12; ++k) if (black (k) == (b == 1) && keyRect (k).contains (q)) return k; return -1; }
-    void tick() override { if (! isShowing()) return; uint32 s = 7; auto& e = host.proc().engine; for (int k = 0; k < 128; ++k) { const float t = jmin (1.0f, e.toneLevel[k].load() * 7.0f); auto& gk = glow[(size_t) k]; gk = jmax (t, gk * 0.82f); s = s * 31 + (uint32) (gk * 12) + (uint32) e.heldKeys[k].load() * 77; } s = s * 31 + host.proc().revision.load() + (host.proc().value (pChordOn) > 0.5f ? 1u : 0u); if (s != sig) { sig = s; repaint(); } }
+    void tick() override { if (! isShowing()) return; const int want = chordMode (host.proc()) ? 36 : 48; if (want != lo) { press (-1, 0); lo = want; } uint32 s = 7; auto& e = host.proc().engine; for (int k = 0; k < 128; ++k) { const float t = jmin (1.0f, e.toneLevel[k].load() * 7.0f); auto& gk = glow[(size_t) k]; gk = jmax (t, gk * 0.82f); s = s * 31 + (uint32) (gk * 12) + (uint32) e.heldKeys[k].load() * 77; } s = s * 31 + host.proc().revision.load() + (host.proc().value (pChordOn) > 0.5f ? 1u : 0u); if (s != sig) { sig = s; repaint(); } }
     void paint (Graphics& g) override
     {
         auto& p = host.proc(); Path clip; clip.addRoundedRectangle (getLocalBounds().toFloat(), 8); g.reduceClipRegion (clip);
@@ -26,14 +41,14 @@ struct Keyboard : Component, Ticker
             else { g.setGradientFill (ColourGradient (Colour (0xff4a3f7d), 0, 0, col::ink, 0, r.getBottom(), false)); g.fillPath (q); }
             if (held) { g.setColour (col::chord.withAlpha (b == 0 ? 0.45f : 1.0f)); g.fillPath (q); }
             if (gl > 0.03f) { g.setColour (col::chord.withAlpha (0.25f + 0.75f * gl)); g.fillRoundedRectangle (r.withTrimmedTop (r.getHeight() - 7).reduced (3, 1), 2.5f); }
-            if (b == 0) { g.setColour (col::ink); g.setFont (text (11)); g.drawFittedText (chordLabel (p, k % 12), r.withTrimmedTop (r.getHeight() - 26).withHeight (18).reduced (1, 0).toNearestInt(), Justification::centred, 1, 0.7f); }
+            if (b == 0) { g.setColour (col::ink); g.setFont (text (11)); g.drawFittedText (chordMode (p) ? chordLabel (p, k % 12) : k % 12 == 0 ? keyName (p, k) : chordLabel (p, k % 12), r.withTrimmedTop (r.getHeight() - 26).withHeight (18).reduced (1, 0).toNearestInt(), Justification::centred, 1, 0.7f); }
         }
     }
-    void press (int k, float y) { if (k == down) return; auto& p = host.proc(); if (down >= 0) p.uiNote (down, false); down = k; if (k >= 0) { const auto r = keyRect (k); p.uiNote (k, true, jlimit (0.35f, 1.0f, 0.45f + 0.6f * y / r.getHeight())); host.readout (String (noteName (k % 12, false)) + String (k / 12 - 2), chordLabel (p, k % 12)); } }
+    void press (int k, float y) { if (k == down) return; auto& p = host.proc(); if (down >= 0) p.uiNote (down, false); down = k; if (k >= 0) { const auto r = keyRect (k); p.uiNote (k, true, jlimit (0.35f, 1.0f, 0.45f + 0.6f * y / r.getHeight())); host.readout (keyName (p, k), chordMode (p) ? chordLabel (p, k % 12) : String()); } }
     void mouseDown (const MouseEvent& e) override { press (keyAt (e.position), e.position.y); }
     void mouseDrag (const MouseEvent& e) override { press (keyAt (e.position), e.position.y); }
     void mouseUp (const MouseEvent&) override { press (-1, 0); host.readout ({}, {}); }
-    void mouseMove (const MouseEvent& e) override { const int k = keyAt (e.position); if (k >= 0) host.readout (String (noteName (k % 12, false)) + String (k / 12 - 2), chordLabel (host.proc(), k % 12)); }
+    void mouseMove (const MouseEvent& e) override { const int k = keyAt (e.position); if (k >= 0) host.readout (keyName (host.proc(), k), chordMode (host.proc()) ? chordLabel (host.proc(), k % 12) : String()); }
     void mouseExit (const MouseEvent&) override { host.readout ({}, {}); }
 };
 
@@ -136,18 +151,19 @@ struct LockGrid : Component, Ticker
 
 struct PlayView : Component, Ticker
 {
-    Host& host; Stage stage; Knob sh, su, gl, sp; DicePanel dice; LockGrid locks; Progression prog; Keyboard keys;
-    PlayView (Host& h, Spectrum& s) : host (h), stage (h, s, false), sh (h, pShimmer, "Shimmer", Colour (0xffff6fc4), true), su (h, pSugar, "Sugar", Colour (0xffffa63d), true), gl (h, pGlass, "Glass", Colour (0xff36c9e6), true), sp (h, pSpace, "Space", Colour (0xff6f7bff), true), dice (h, false), locks (h), prog (h), keys (h)
-    { for (Component* c : std::initializer_list<Component*> { &stage, &sh, &su, &gl, &sp, &dice, &locks, &prog, &keys }) addAndMakeVisible (c); host.addTicker (this); setInterceptsMouseClicks (false, true); }
+    Host& host; Stage stage; Knob sh, su, gl, sp; DicePanel dice; LockGrid locks; Progression prog; Keyboard keys; ModeSwitch mode;
+    PlayView (Host& h, Spectrum& s) : host (h), stage (h, s, false), sh (h, pShimmer, "Shimmer", Colour (0xffff6fc4), true), su (h, pSugar, "Sugar", Colour (0xffffa63d), true), gl (h, pGlass, "Glass", Colour (0xff36c9e6), true), sp (h, pSpace, "Space", Colour (0xff6f7bff), true), dice (h, false), locks (h), prog (h), keys (h), mode (h)
+    { for (Component* c : std::initializer_list<Component*> { &stage, &sh, &su, &gl, &sp, &dice, &locks, &prog, &keys, &mode }) addAndMakeVisible (c); host.addTicker (this); setInterceptsMouseClicks (false, true); }
     ~PlayView() override { host.removeTicker (this); }
     void resized() override
     {
-        const int w = getWidth(); stage.setBounds (24, 6, w - 48, 452); const int k = 132, kh = 156; sh.setBounds (48, 74, k, kh); su.setBounds (48, 256, k, kh); gl.setBounds (w - 48 - k, 74, k, kh); sp.setBounds (w - 48 - k, 256, k, kh);
+        const int w = getWidth(); mode.setBounds (w - 48 - 140, 12, 140, 32); stage.setBounds (24, 6, w - 48, 452); const int k = 132, kh = 156; sh.setBounds (48, 74, k, kh); su.setBounds (48, 256, k, kh); gl.setBounds (w - 48 - k, 74, k, kh); sp.setBounds (w - 48 - k, 256, k, kh);
         auto r = getLocalBounds().reduced (24, 0).withTrimmedTop (466); auto a = r.removeFromTop (84); dice.setBounds (a.removeFromLeft (520).reduced (0, 6)); a.removeFromLeft (28); locks.setBounds (a.reduced (0, 2)); r.removeFromTop (8); prog.setBounds (r.removeFromTop (54)); r.removeFromTop (10); keys.setBounds (r.removeFromTop (78));
     }
     void tick() override
     {
-        if (! isShowing()) return; auto& p = host.proc(); int k = -1; for (int i = 0; i < 128; ++i) if (p.engine.heldKeys[i].load()) k = i; if (k >= 0) stage.chordText = chordLabel (p, k % 12); else if (p.engine.activeVoices.load() == 0) stage.chordText = {};
+        if (! isShowing()) return; auto& p = host.proc(); int k = -1; for (int i = 0; i < 128; ++i) if (p.engine.heldKeys[i].load()) k = i; if (k >= 0 && ! chordMode (p)) { StringArray n; for (int i = 0; i < 128 && n.size() < 6; ++i) if (p.engine.heldKeys[i].load()) n.add (keyName (p, i)); stage.chordText = n.joinIntoString (" "); }
+        else if (k >= 0) stage.chordText = chordLabel (p, k % 12); else if (p.engine.activeVoices.load() == 0) stage.chordText = {};
     }
 };
 } // namespace prism::ui
