@@ -9,7 +9,8 @@ struct Overlay : Component
     Host& host; int pw, ph; Overlay (Host& h, int w, int hh) : host (h), pw (w), ph (hh) { setWantsKeyboardFocus (false); }
     Rectangle<float> panel() const { return getLocalBounds().toFloat().withSizeKeepingCentre ((float) pw, (float) ph); }
     virtual void open() { setVisible (true); toFront (false); repaint(); } virtual void close() { setVisible (false); }
-    void frame (Graphics& g, const String& title) { g.fillAll (Colour (0xff8fa3c0).withAlpha (0.45f)); const auto p = panel(); DropShadow (Colour (0xff202a44).withAlpha (0.45f), 40, { 0, 18 }).drawForPath (g, rounded (p, 16)); darkPlate (g, p, 16); { const auto q = p.reduced (9); g.setColour (col::rim); g.fillRoundedRectangle (q, 10); g.setGradientFill (ColourGradient (col::glassTop, q.getRight(), q.getY(), col::glass, q.getX() + 200, q.getBottom(), false)); g.fillRoundedRectangle (q.reduced (1.6f), 9); } g.setColour (col::lit); g.setFont (text (18)); g.drawText (title, p.reduced (28, 20).withHeight (28), Justification::centredLeft, false); }
+    PaintCache cache; void frame (Graphics& g0, const String& title) { cache.draw (g0, *this, [this] (Graphics& g) { back (g); }); auto& g = g0; const auto p = panel(); g.setColour (col::lit); g.setFont (text (18)); g.drawText (title, p.reduced (28, 20).withHeight (28), Justification::centredLeft, false); }
+    void back (Graphics& g) { g.fillAll (Colour (0xff8fa3c0).withAlpha (0.45f)); const auto p = panel(); DropShadow (Colour (0xff202a44).withAlpha (0.45f), 40, { 0, 18 }).drawForPath (g, rounded (p, 16)); darkPlate (g, p, 16); { const auto q = p.reduced (9); g.setColour (col::rim); g.fillRoundedRectangle (q, 10); g.setGradientFill (ColourGradient (col::glassTop, q.getRight(), q.getY(), col::glass, q.getX() + 200, q.getBottom(), false)); g.fillRoundedRectangle (q.reduced (1.6f), 9); } }
     void mouseDown (const MouseEvent& e) override { if (! panel().contains (e.position)) close(); }
 };
 

@@ -11,16 +11,16 @@ struct Spectrum
     Spectrum() { fft.init (N); for (int i = 0; i < N; ++i) win[(size_t) i] = 0.5f - 0.5f * std::cos (kTwoPi * (float) i / N); }
     void update (Processor& p)
     {
-        const uint32_t w = p.scopePos.load (std::memory_order_acquire); same = w == last ? same + 1 : 0; last = w; const bool stopped = same > 12; const float sr = (float) jmax (22050.0, p.getSampleRate());
+        const uint32_t w = p.scopePos.load (std::memory_order_acquire); same = w == last ? same + 1 : 0; last = w; const bool stopped = same > 6; const float sr = (float) jmax (22050.0, p.getSampleRate());
         for (int i = 0; i < N; ++i) { const float s = stopped ? 0.0f : p.scope[(w - (uint32_t) N + (uint32_t) i) % Processor::kScope].load (std::memory_order_relaxed); wave[(size_t) i] = s; re[(size_t) i] = s * win[(size_t) i]; im[(size_t) i] = 0; }
         fft.run (re.data(), im.data(), false); float num = 0, den = 1.0e-9f, e = 0;
         for (int k = 2; k < N / 2; ++k) { const float m = std::sqrt (re[(size_t) k] * re[(size_t) k] + im[(size_t) k] * im[(size_t) k]); re[(size_t) k] = m; const float f = (float) k * sr / N; num += m * m * std::log2 (f / 100.0f); den += m * m; e += m * m; }
         for (int b = 0; b < Bands; ++b)
         {
             const float f0 = hzAt ((float) b / Bands), f1 = hzAt ((float) (b + 1) / Bands); const int k0 = jlimit (1, N / 2 - 1, (int) (f0 * N / sr)), k1 = jlimit (k0 + 1, N / 2, (int) std::ceil (f1 * N / sr)); float m = 0; for (int k = k0; k < k1; ++k) m = jmax (m, re[(size_t) k]);
-            const float db = 20.0f * std::log10 (m / (N * 0.25f) + 1.0e-6f) + 3.0f * (float) b / 12.0f, v = jlimit (0.0f, 1.0f, (db + 66.0f) / 60.0f); auto& o = band[(size_t) b]; o += (v - o) * (v > o ? 0.5f : 0.11f); auto& q = peak[(size_t) b]; q = jmax (o, q - 0.006f);
+            const float db = 20.0f * std::log10 (m / (N * 0.25f) + 1.0e-6f) + 3.0f * (float) b / 12.0f, v = jlimit (0.0f, 1.0f, (db + 66.0f) / 60.0f); auto& o = band[(size_t) b]; o += (v - o) * (v > o ? 0.75f : 0.21f); auto& q = peak[(size_t) b]; q = jmax (o, q - 0.012f);
         }
-        const float lv = std::sqrt (e) / (N * 0.3f); level += (jlimit (0.0f, 1.0f, lv * 2.2f) - level) * (lv * 2.2f > level ? 0.4f : 0.07f); if (e > 1.0e-3f) bright += (jlimit (0.0f, 1.0f, num / den / 6.0f) - bright) * 0.08f;
+        const float lv = std::sqrt (e) / (N * 0.3f); level += (jlimit (0.0f, 1.0f, lv * 2.2f) - level) * (lv * 2.2f > level ? 0.64f : 0.135f); if (e > 1.0e-3f) bright += (jlimit (0.0f, 1.0f, num / den / 6.0f) - bright) * 0.15f;
     }
     float at (float t) const { const float x = jlimit (0.0f, (float) Bands - 1.01f, t * Bands - 0.5f); const int i = (int) x; const float a = x - (float) i, s = a * a * (3 - 2 * a); return lerp (band[(size_t) i], band[(size_t) i + 1], s); }
     Path path (Rectangle<float> a, float lift = 1) const { Path p; const int n = 144; for (int i = 0; i <= n; ++i) { const float t = (float) i / n; const Point<float> q (a.getX() + t * a.getWidth(), a.getBottom() - at (t) * a.getHeight() * lift); i ? p.lineTo (q) : p.startNewSubPath (q); } return p; }

@@ -30,10 +30,22 @@ struct Sprites { std::map<String, Image> m; };
 inline Image sprite (const String& key, int w, int h, float scale, const std::function<void (Graphics&)>& paint)
 {
     static SharedResourcePointer<Sprites> s; const float q = jlimit (1.0f, 4.0f, std::ceil (scale * 2) * 0.5f); auto& im = s->m[key + "/" + String (w) + "x" + String (h) + "@" + String (q, 1)];
-    if (! im.isValid()) { im = Image (Image::ARGB, roundToInt ((float) w * q), roundToInt ((float) h * q), true, SoftwareImageType()); Graphics g (im); g.addTransform (AffineTransform::scale (q)); paint (g); } return im;
+    if (! im.isValid()) { im = Image (Image::ARGB, roundToInt ((float) w * q), roundToInt ((float) h * q), true, NativeImageType()); Graphics g (im); g.addTransform (AffineTransform::scale (q)); paint (g); } return im;
 }
 inline void drawSprite (Graphics& g, const String& key, Rectangle<float> r, const std::function<void (Graphics&)>& paint)
 { g.setOpacity (1.0f); g.drawImage (sprite (key, roundToInt (r.getWidth()), roundToInt (r.getHeight()), g.getInternalContext().getPhysicalPixelScaleFactor(), paint), r); }
+
+// A component's fixed artwork, drawn once and then copied. Call reset() when it must change.
+struct PaintCache
+{
+    Image im; float q = 0; void reset() { im = {}; }
+    void draw (Graphics& g, Component& c, const std::function<void (Graphics&)>& paint)
+    {
+        const float s = jlimit (0.5f, 4.0f, g.getInternalContext().getPhysicalPixelScaleFactor()); const int w = roundToInt (std::ceil ((float) c.getWidth() * s)), h = roundToInt (std::ceil ((float) c.getHeight() * s)); if (w < 1 || h < 1) return;
+        if (! im.isValid() || q != s || im.getWidth() != w || im.getHeight() != h) { q = s; im = Image (Image::ARGB, w, h, true, NativeImageType()); Graphics k (im); k.addTransform (AffineTransform::scale (s)); paint (k); }
+        g.setOpacity (1.0f); g.drawImageTransformed (im, AffineTransform::scale (1.0f / s));
+    }
+};
 
 inline Path rounded (Rectangle<float> r, float rad, bool tl = true, bool tr = true, bool bl = true, bool br = true) { Path p; p.addRoundedRectangle (r.getX(), r.getY(), r.getWidth(), r.getHeight(), rad, rad, tl, tr, bl, br); return p; }
 inline Colour mix (Colour a, Colour b, float t) { return a.interpolatedWith (b, jlimit (0.0f, 1.0f, t)); }

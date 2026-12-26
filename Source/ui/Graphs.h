@@ -7,7 +7,7 @@ namespace prism::ui
 struct EnvGraph : Component, Ticker
 {
     Host& host; int a, d, s, r; Colour c; int grab = -1, over = -1; float key[5] {}; float sx = 0, sy = 0; std::function<float()> live; float lv = 0, head = 0; String title; bool framed = true;
-    EnvGraph (Host& h, int A, int D, int S, int R, Colour k, const String& t = {}) : host (h), a (A), d (D), s (S), r (R), c (k), title (t) { host.addTicker (this); setTitle ("Envelope"); } ~EnvGraph() override { host.removeTicker (this); }
+    EnvGraph (Host& h, int A, int D, int S, int R, Colour k, const String& t = {}) : host (h), a (A), d (D), s (S), r (R), c (k), title (t) { host.addTicker (this); setTitle ("Envelope"); setBufferedToImage (true); } ~EnvGraph() override { host.removeTicker (this); }
     Processor& p() const { return host.proc(); }
     void tick() override { if (! isShowing()) return; const float k[5] = { p().norm (a), p().norm (d), p().norm (s), p().norm (r), live ? live() : 0.0f }; bool ch = false; for (int i = 0; i < 5; ++i) if (std::abs (k[i] - key[i]) > 0.003f) { key[i] = k[i]; ch = true; } if (ch) repaint(); }
     Rectangle<float> area() const { return getLocalBounds().toFloat().reduced (12, 10).withTrimmedTop (title.isEmpty() ? 2.0f : 16.0f); }
@@ -57,7 +57,7 @@ struct FxScope : Component, Ticker
     Host& host; Spectrum& spec; int fx; float t = 0, sm[3] { 1, 1, 1 }; int grab = -1; struct Slice { int s; }; std::array<int, 24> slices {}; int slot = 0, wait = 0;
     FxScope (Host& h, Spectrum& s, int f) : host (h), spec (s), fx (f) { host.addTicker (this); setTitle (String (moduleNames[fxModule[f]]) + " display"); if (f != 5) setInterceptsMouseClicks (false, false); } ~FxScope() override { host.removeTicker (this); }
     Processor& p() const { return host.proc(); } float v (int i) const { return params()[(size_t) i].denorm (p().engine.shown[i].load()); }
-    void tick() override { if (! isShowing()) return; t += 1.0f / 60; for (int i = 0; i < 3; ++i) sm[i] += (p().engine.bandGain[i].load() - sm[i]) * 0.2f; if (fx == 6 && ++wait >= 6) { wait = 0; slot = (slot + 1) % 24; slices[(size_t) slot] = p().value (pGlOn) > 0.5f ? p().engine.glitchState.load() : 0; } repaint(); }
+    void tick() override { if (! isShowing()) return; t += 1.0f / 30; for (int i = 0; i < 3; ++i) sm[i] += (p().engine.bandGain[i].load() - sm[i]) * 0.36f; if (fx == 6 && ++wait >= 3) { wait = 0; slot = (slot + 1) % 24; slices[(size_t) slot] = p().value (pGlOn) > 0.5f ? p().engine.glitchState.load() : 0; } repaint(); }
     Rectangle<float> area() const { return getLocalBounds().toFloat().reduced (9, 8); }
     Point<float> eqNode (int i) const { const auto a = area(); const int g = i == 0 ? pEqLow : i == 1 ? pEqMid : pEqHigh; return { a.getX() + Spectrum::posOf (p().value (g + 1)) * a.getWidth(), a.getCentreY() - p().value (g) / 15 * a.getHeight() * 0.46f }; }
     void paint (Graphics& g) override
@@ -103,10 +103,10 @@ struct FxScope : Component, Ticker
 struct OscScope : Component, Ticker
 {
     Host& host; int layer; std::array<float, 4> key { -1, 0, 0, 0 }; const SampleData* was = nullptr; std::vector<float> w; float lv = 0; std::unique_ptr<LayerVoice> voice = std::make_unique<LayerVoice>();
-    OscScope (Host& h, int l) : host (h), layer (l) { host.addTicker (this); setInterceptsMouseClicks (false, false); } ~OscScope() override { host.removeTicker (this); }
+    OscScope (Host& h, int l) : host (h), layer (l) { setBufferedToImage (true); host.addTicker (this); setInterceptsMouseClicks (false, false); } ~OscScope() override { host.removeTicker (this); }
     void tick() override
     {
-        if (! isShowing()) return; auto& p = host.proc(); const std::array<float, 4> k { p.value (layerP (layer, LSound)), std::round (p.engine.shown[layerP (layer, LColour)].load() * 60) / 60, std::round (p.engine.shown[layerP (layer, LShape)].load() * 60) / 60, p.norm (layerP (layer, LDecay)) }; const auto* s = p.sample (2 + layer); const float l = jmin (1.0f, std::sqrt (p.engine.layerLevel[layer].load()) * 1.3f), o = lv; lv = l > lv ? l : lv * 0.93f; bool ch = std::abs (o - lv) > 0.004f;
+        if (! isShowing()) return; auto& p = host.proc(); const std::array<float, 4> k { p.value (layerP (layer, LSound)), std::round (p.engine.shown[layerP (layer, LColour)].load() * 60) / 60, std::round (p.engine.shown[layerP (layer, LShape)].load() * 60) / 60, p.norm (layerP (layer, LDecay)) }; const auto* s = p.sample (2 + layer); const float l = jmin (1.0f, std::sqrt (p.engine.layerLevel[layer].load()) * 1.3f), o = lv; lv = l > lv ? l : lv * 0.865f; bool ch = std::abs (o - lv) > 0.004f;
         if (k != key || s != was) { key = k; was = s; const float sr = 48000, f = 130.81f; const LayerSettings ls { (int) k[0], k[1], k[2], 0, p.value (layerP (layer, LDecay)) }; *voice = LayerVoice(); voice->start (layer, ls, 0.8f, f, sr, 7, s); float L[32], R[32]; std::vector<float> x; const int per = (int) (sr / f); for (int i = 0; i < 60 + per * 3 / 32; ++i) { voice->render (L, R, 32, f, f, ls, sr); if (i >= 57) for (float v : L) x.push_back (v); } size_t z = 0; for (size_t i = 1; i < (size_t) per && i < x.size(); ++i) if (x[i - 1] <= 0 && x[i] > 0) { z = i; break; } w.assign (x.begin() + (long) z, x.begin() + (long) jmin (x.size(), z + (size_t) (per * 2))); float pk = 1.0e-4f; for (float v : w) pk = jmax (pk, std::abs (v)); for (float& v : w) v = finiteBits (v) ? v / pk : 0.0f; ch = true; }
         if (ch) repaint();
     }

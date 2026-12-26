@@ -16,7 +16,7 @@ inline String shownValue (Processor& p, int i)
 struct ParamControl : Component, Ticker, ModTarget
 {
     Host& host; int index; Colour colour; float shownNorm = -1, shownMod = -1, shownDepth = -9, disp = -1; bool over = false, dragging = false, synced = false; int shownDrag = -1;
-    ParamControl (Host& h, int i, Colour c) : host (h), index (i), colour (c) { host.addTicker (this); setRepaintsOnMouseActivity (false); setTitle (fullName (i)); disp = h.proc().norm (i); }
+    ParamControl (Host& h, int i, Colour c) : host (h), index (i), colour (c) { host.addTicker (this); setRepaintsOnMouseActivity (false); setBufferedToImage (true); setTitle (fullName (i)); disp = h.proc().norm (i); }
     ~ParamControl() override { host.bubble (nullptr, {}); host.removeTicker (this); }
     Processor& p() const { return host.proc(); }
     int modParam() const override { return params()[(size_t) index].mod ? index : -1; }
@@ -24,7 +24,7 @@ struct ParamControl : Component, Ticker, ModTarget
     void tick() override
     {
         if (! isShowing()) return; const float n = p().norm (index), m = p().engine.shown[index].load (std::memory_order_relaxed), d = depth(); const bool s = isSynced (p(), index); const int ds = host.dragSource();
-        const float old = disp; disp = dragging || host.calm() || std::abs (n - disp) < 0.002f ? n : disp + (n - disp) * 0.28f;      // presets and Dice move controls; they do not jump
+        const float old = disp; disp = dragging || host.calm() || std::abs (n - disp) < 0.002f ? n : disp + (n - disp) * 0.48f;      // presets and Dice move controls; they do not jump
         if (disp != old || std::abs (n - shownNorm) > 0.0005f || std::abs (m - shownMod) > 0.004f || d != shownDepth || s != synced || ds != shownDrag) { const bool same = std::abs (n - shownNorm) <= 0.0005f; shownNorm = n; shownMod = m; shownDepth = d; synced = s; shownDrag = ds; repaint(); if (over && ! same) report(); }
     }
     void report() { const auto v = shownValue (p(), index); host.readout (fullName (index), v); host.bubble (this, v); }
@@ -190,7 +190,7 @@ struct Stepper : ParamControl
 };
 struct MenuBox : Component      // the same, for values that are not host parameters
 {
-    String label; std::function<String()> show; std::function<void (int)> nudge; std::function<void()> open; Host& host; bool dark = false; MenuBox (Host& h, const String& l) : label (l), host (h) { setTitle (l); setRepaintsOnMouseActivity (true); }
+    String label; std::function<String()> show; std::function<void (int)> nudge; std::function<void()> open; Host& host; bool dark = false; MenuBox (Host& h, const String& l) : label (l), host (h) { setTitle (l); setRepaintsOnMouseActivity (true); setBufferedToImage (true); }
     void paint (Graphics& g) override { paintChoice (g, getLocalBounds().toFloat(), label, show(), isMouseOver(), dark); }
     void mouseDown (const MouseEvent& e) override { if (e.x > getWidth() - 34) nudge (e.x < getWidth() - 18 ? -1 : 1); else open(); repaint(); }
 };
@@ -199,7 +199,7 @@ struct MenuBox : Component      // the same, for values that are not host parame
 struct Toggle : ParamControl
 {
     String label; bool dark = false; float pos = -1; Toggle (Host& h, int i, const String& l, Colour c = col::violet) : ParamControl (h, i, c), label (l) {}
-    void tick() override { ParamControl::tick(); if (! isShowing()) return; const float w = p().value (index) > 0.5f ? 1.0f : 0.0f; if (pos < 0) pos = w; if (pos != w) { pos = std::abs (w - pos) < 0.02f ? w : pos + (w - pos) * 0.4f; repaint(); } }
+    void tick() override { ParamControl::tick(); if (! isShowing()) return; const float w = p().value (index) > 0.5f ? 1.0f : 0.0f; if (pos < 0) pos = w; if (pos != w) { pos = std::abs (w - pos) < 0.02f ? w : pos + (w - pos) * 0.64f; repaint(); } }
     void paint (Graphics& g) override
     {
         auto r = getLocalBounds().toFloat(); const float t = jmax (0.0f, pos); auto s = r.removeFromLeft (36).withSizeKeepingCentre (33, 16); g.setColour (Colours::white.withAlpha (dark ? 0.08f : 0.95f)); g.fillRoundedRectangle (s.translated (0, 1), 8); g.setColour (mix (dark ? Colour (0xff343c5c) : Colour (0xffb4c3da), colour, t)); g.fillRoundedRectangle (s, 8);
@@ -213,7 +213,7 @@ struct Toggle : ParamControl
 struct Click : Component
 {
     std::function<void()> onClick, onRight; std::function<void (Graphics&, Rectangle<float>, bool)> draw; String tip, tipValue; Host& host;
-    Click (Host& h, const String& t = {}, const String& v = {}) : tip (t), tipValue (v), host (h) { setTitle (t); setRepaintsOnMouseActivity (true); }
+    Click (Host& h, const String& t = {}, const String& v = {}) : tip (t), tipValue (v), host (h) { setTitle (t); setRepaintsOnMouseActivity (true); setBufferedToImage (true); }
     void paint (Graphics& g) override { if (draw) draw (g, getLocalBounds().toFloat(), isMouseOver()); }
     void mouseEnter (const MouseEvent& e) override { Component::mouseEnter (e); if (tip.isNotEmpty()) host.readout (tip, tipValue); repaint(); }
     void mouseExit (const MouseEvent& e) override { Component::mouseExit (e); host.readout ({}, {}); repaint(); }

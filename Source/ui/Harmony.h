@@ -10,7 +10,7 @@ inline String keyName (Processor& p, int k) { return String (noteName (k % 12, k
 // Play mode: one key plays a chord, or one key plays one note.
 struct ModeSwitch : Component, Ticker
 {
-    Host& host; bool chord = true; int over = -1; ModeSwitch (Host& h) : host (h) { host.addTicker (this); setTitle ("Play mode"); } ~ModeSwitch() override { host.removeTicker (this); }
+    Host& host; bool chord = true; int over = -1; ModeSwitch (Host& h) : host (h) { host.addTicker (this); setTitle ("Play mode"); setBufferedToImage (true); } ~ModeSwitch() override { host.removeTicker (this); }
     void tick() override { const bool c = chordMode (host.proc()); if (c != chord) { chord = c; repaint(); } }
     void paint (Graphics& g) override { for (int i = 0; i < 2; ++i) { const auto r = getLocalBounds().toFloat().withWidth ((float) getWidth() * 0.5f).translated ((float) (i * getWidth()) * 0.5f, 0).reduced (1.5f, 0.8f); const Key k = chord == (i == 0) ? Key::Violet : Key::Dark; keycap (g, r, k, over == i); g.setColour (keyText (k)); g.setFont (text (13.5f)); g.drawText (i == 0 ? "Chords" : "Notes", r, Justification::centred, false); } }
     void mouseMove (const MouseEvent& e) override { const int o = e.x < getWidth() / 2 ? 0 : 1; if (o != over) { over = o; host.readout (o == 0 ? "Chords" : "Notes", o == 0 ? "One key plays a chord" : "One key plays one note"); repaint(); } }
@@ -21,14 +21,14 @@ struct ModeSwitch : Component, Ticker
 struct Keyboard : Component, Ticker
 {
     Host& host; int lo = 36, octs = 4, shift = 0, down = -1; uint32 sig = 1; std::array<float, 128> lit {};
-    Keyboard (Host& h) : host (h) { host.addTicker (this); setTitle ("Keyboard"); } ~Keyboard() override { host.removeTicker (this); if (down >= 0) host.proc().uiNote (down, false); }
+    Keyboard (Host& h) : host (h) { host.addTicker (this); setTitle ("Keyboard"); setBufferedToImage (true); } ~Keyboard() override { host.removeTicker (this); if (down >= 0) host.proc().uiNote (down, false); }
     static bool black (int k) { const int c = k % 12; return c == 1 || c == 3 || c == 6 || c == 8 || c == 10; }
     Rectangle<float> keyRect (int k) const
     {
         static const float wx[12] = { 0, 0.62f, 1, 1.72f, 2, 3, 3.60f, 4, 4.67f, 5, 5.74f, 6 }; const float w = (float) getWidth() / (float) (octs * 7), x = ((float) ((k - lo) / 12) * 7 + wx[k % 12]) * w; return black (k) ? Rectangle<float> (x, 0, w * 0.64f, (float) getHeight() * 0.58f) : Rectangle<float> (x, 0, w, (float) getHeight());
     }
     int keyAt (Point<float> q) const { for (int b = 1; b >= 0; --b) for (int k = lo; k < lo + octs * 12; ++k) if (black (k) == (b == 1) && keyRect (k).contains (q)) return k; return -1; }
-    void tick() override { if (! isShowing()) return; const int want = jlimit (0, 72, (chordMode (host.proc()) ? 36 : 48) + shift * 12); if (want != lo) { press (-1, 0); lo = want; } uint32 s = 7; auto& e = host.proc().engine; for (int k = 0; k < 128; ++k) { const float t = jmin (1.0f, e.toneLevel[k].load() * 7.0f); auto& gk = lit[(size_t) k]; gk = jmax (t, gk * 0.90f); s = s * 31 + (uint32) (gk * 12) + (uint32) e.heldKeys[k].load() * 77; } s = s * 31 + host.proc().revision.load() + (uint32) lo * 3 + (host.proc().value (pChordOn) > 0.5f ? 1u : 0u); if (s != sig) { sig = s; repaint(); } }
+    void tick() override { if (! isShowing()) return; const int want = jlimit (0, 72, (chordMode (host.proc()) ? 36 : 48) + shift * 12); if (want != lo) { press (-1, 0); lo = want; } uint32 s = 7; auto& e = host.proc().engine; for (int k = 0; k < 128; ++k) { const float t = jmin (1.0f, e.toneLevel[k].load() * 7.0f); auto& gk = lit[(size_t) k]; gk = jmax (t, gk * 0.81f); s = s * 31 + (uint32) (gk * 12) + (uint32) e.heldKeys[k].load() * 77; } s = s * 31 + host.proc().revision.load() + (uint32) lo * 3 + (host.proc().value (pChordOn) > 0.5f ? 1u : 0u); if (s != sig) { sig = s; repaint(); } }
     void paint (Graphics& g) override
     {
         auto& p = host.proc(); const auto all = getLocalBounds().toFloat(); g.setColour (col::rim); g.fillRoundedRectangle (all, 6); g.reduceClipRegion (rounded (all.reduced (1.5f), 5));
@@ -60,9 +60,9 @@ struct Keyboard : Component, Ticker
 // Pitch wheel (springs back) and modulation wheel.
 struct Wheel : Component, Ticker
 {
-    Host& host; bool bend; float v = 0, start = 0; bool held = false; Wheel (Host& h, bool b) : host (h), bend (b) { host.addTicker (this); setTitle (b ? "Pitch wheel" : "Mod wheel"); setMouseCursor (MouseCursor::UpDownResizeCursor); } ~Wheel() override { host.removeTicker (this); }
+    Host& host; bool bend; float v = 0, start = 0; bool held = false; Wheel (Host& h, bool b) : host (h), bend (b) { host.addTicker (this); setTitle (b ? "Pitch wheel" : "Mod wheel"); setBufferedToImage (true); setMouseCursor (MouseCursor::UpDownResizeCursor); } ~Wheel() override { host.removeTicker (this); }
     void send() { auto& e = host.proc().engine; if (bend) e.pitchBend (v); else e.wheel (v); host.readout (bend ? "Pitch bend" : "Mod wheel", bend ? String (v * host.proc().value (pBend), 2) + " st" : String (roundToInt (v * 100)) + "%"); repaint(); }
-    void tick() override { if (bend && ! held && v != 0) { v = std::abs (v) < 0.01f ? 0 : v * 0.7f; host.proc().engine.pitchBend (v); repaint(); } }
+    void tick() override { if (bend && ! held && v != 0) { v = std::abs (v) < 0.01f ? 0 : v * 0.49f; host.proc().engine.pitchBend (v); repaint(); } }
     void paint (Graphics& g) override
     {
         const auto r = getLocalBounds().toFloat().withTrimmedBottom (16).reduced (3, 1); g.setColour (Colours::white.withAlpha (0.95f)); g.fillRoundedRectangle (r.translated (0, 1.2f), 7); g.setColour (col::rim); g.fillRoundedRectangle (r, 7); const float t = bend ? (v + 1) * 0.5f : v; const auto q = r.reduced (3); const int N = 13; for (int i = 0; i < N; ++i) { const float a = ((float) i / N + t * 0.45f), s = std::fmod (a, 1.0f), y = q.getY() + s * q.getHeight(), k = 1 - std::abs (s * 2 - 1); g.setColour (mix (col::darker, Colour (0xff4a5378), k)); g.fillRect (q.getX() + 2, y, q.getWidth() - 4, 1.4f + 1.6f * k); }
@@ -74,7 +74,7 @@ struct Wheel : Component, Ticker
 // Chip that drags a MIDI file out to the host's arrangement.
 struct MidiChip : Component
 {
-    Host& host; bool captureChip; bool sent = false, over = false; MidiChip (Host& h, bool c) : host (h), captureChip (c) { setMouseCursor (MouseCursor::DraggingHandCursor); setTitle (c ? "Drag last played as MIDI" : "Drag progression as MIDI"); }
+    Host& host; bool captureChip; bool sent = false, over = false; MidiChip (Host& h, bool c) : host (h), captureChip (c) { setMouseCursor (MouseCursor::DraggingHandCursor); setTitle (c ? "Drag last played as MIDI" : "Drag progression as MIDI"); setBufferedToImage (true); }
     void paint (Graphics& g) override
     {
         auto r = getLocalBounds().toFloat().reduced (0.8f); keycap (g, r, Key::Dark, over); g.setColour (over ? col::teal : col::dim); for (int y = 0; y < 3; ++y) for (int x = 0; x < 2; ++x) g.fillEllipse (r.getX() + 9 + (float) x * 4.6f, r.getCentreY() - 6 + (float) y * 4.7f, 2.2f, 2.2f); g.setColour (col::lit); g.setFont (text (12.5f)); g.drawFittedText (captureChip ? "Drag last played" : "Drag progression", r.withTrimmedLeft (23).toNearestInt(), Justification::centredLeft, 1, 0.8f);
@@ -144,7 +144,7 @@ struct DicePanel : Component, Ticker
         auto arrow = [this] (int d) { return [this, d] (Graphics& g, Rectangle<float> r, bool o) { auto& p = host.proc(); const bool on = d < 0 ? p.rollIndex() > 0 : p.rollIndex() < p.rollCount() - 1; keycap (g, r.reduced (0.8f), Key::Dark, o && on, false, col::violet, 4); chevron (g, r.getCentre(), (float) d, 0, on ? col::lit : col::dim.withAlpha (0.5f), 3.8f); }; }; back.draw = arrow (-1); fwd.draw = arrow (1); back.onClick = [this] { host.proc().recallRoll (host.proc().rollIndex() - 1); host.changed(); }; fwd.onClick = [this] { host.proc().recallRoll (host.proc().rollIndex() + 1); host.changed(); };
     }
     ~DicePanel() override { host.removeTicker (this); }
-    void tick() override { if (! isShowing()) return; if (spin > 0.01f || lamp > 0.01f) { spin = spin > 0.01f ? spin * 0.90f : 0; lamp = lamp > 0.01f ? lamp * 0.95f : 0; die.repaint(); } auto& p = host.proc(); if (p.rollCount() != n || p.rollIndex() != at) { n = p.rollCount(); at = p.rollIndex(); repaint(); } }
+    void tick() override { if (! isShowing()) return; if (spin > 0.01f || lamp > 0.01f) { spin = spin > 0.01f ? spin * 0.81f : 0; lamp = lamp > 0.01f ? lamp * 0.90f : 0; die.repaint(); } auto& p = host.proc(); if (p.rollCount() != n || p.rollIndex() != at) { n = p.rollCount(); at = p.rollIndex(); repaint(); } }
     void resized() override
     {
         auto r = getLocalBounds(); if (small) { die.setBounds (r.removeFromLeft (82)); r.removeFromLeft (8); back.setBounds (r.removeFromLeft (24)); r.removeFromLeft (2); fwd.setBounds (r.removeFromLeft (24)); r.removeFromLeft (10); character.setBounds (r.removeFromRight (112).reduced (0, 2)); r.removeFromRight (12); r.removeFromLeft (58); dev.setBounds (r.reduced (0, 4)); return; }
@@ -161,7 +161,7 @@ struct DicePanel : Component, Ticker
 // One key per module: click to lock it against Dice. The lamp is lit while the module is open.
 struct LockGrid : Component, Ticker
 {
-    Host& host; uint32 sig = 99999; int over = -1; static constexpr int cols = 5, count = 20; LockGrid (Host& h) : host (h) { host.addTicker (this); setTitle ("Module locks"); } ~LockGrid() override { host.removeTicker (this); }
+    Host& host; uint32 sig = 99999; int over = -1; static constexpr int cols = 5, count = 20; LockGrid (Host& h) : host (h) { host.addTicker (this); setTitle ("Module locks"); setBufferedToImage (true); } ~LockGrid() override { host.removeTicker (this); }
     static int moduleAt (int i) { static const int m[count] = { MdSynth, MdPluck, MdBass, MdVocal, MdBells, MdGrains, MdMatter, MdFilter, MdStack, MdModulation, MdChords, MdArp, MdShimmer, MdDelay, MdOtt, MdSaturation, MdChorus, MdEq, MdGlitch, MdCrush }; return m[i]; }
     static const char* shortName (int m) { return m == MdShimmer ? "Shimmer" : m == MdOtt ? "Multiband" : m == MdDelay ? "Delay" : m == MdArp ? "Arp" : m == MdModulation ? "Modulation" : moduleNames[m]; }
     Rectangle<float> pill (int i) const { const auto a = getLocalBounds().toFloat().reduced (9, 8); const float w = a.getWidth() / cols, h = a.getHeight() / 4; return Rectangle<float> (a.getX() + (float) (i % cols) * w, a.getY() + (float) (i / cols) * h, w, h).reduced (2, 1.6f); }
@@ -176,8 +176,8 @@ struct LockGrid : Component, Ticker
 // Two backlit needle meters with the ballistics of a VU meter: 300 ms to full scale.
 struct Meters : Component, Ticker
 {
-    Host& host; float v[2] { 0, 0 }, hold[2] { 0, 0 }, shown[2] { -1, -1 }; Meters (Host& h) : host (h) { host.addTicker (this); setTitle ("Output level"); } ~Meters() override { host.removeTicker (this); }
-    void tick() override { if (! isShowing()) return; bool ch = false; for (int i = 0; i < 2; ++i) { const float pk = host.proc().peak[i].load(), x = jlimit (0.0f, 1.08f, (gainToDb (pk) + 40) / 43); v[i] += (x - v[i]) * (x > v[i] ? 0.22f : 0.05f); hold[i] = pk > 0.98f ? 1.0f : hold[i] * 0.97f; if (std::abs (v[i] - shown[i]) > 0.002f) { shown[i] = v[i]; ch = true; } } if (ch) repaint(); }
+    Host& host; float v[2] { 0, 0 }, hold[2] { 0, 0 }, shown[2] { -1, -1 }; Meters (Host& h) : host (h) { host.addTicker (this); setTitle ("Output level"); setBufferedToImage (true); } ~Meters() override { host.removeTicker (this); }
+    void tick() override { if (! isShowing()) return; bool ch = false; for (int i = 0; i < 2; ++i) { const float pk = host.proc().peak[i].load(), x = jlimit (0.0f, 1.08f, (gainToDb (pk) + 40) / 43); v[i] += (x - v[i]) * (x > v[i] ? 0.39f : 0.10f); hold[i] = pk > 0.98f ? 1.0f : hold[i] * 0.94f; if (std::abs (v[i] - shown[i]) > 0.002f) { shown[i] = v[i]; ch = true; } } if (ch) repaint(); }
     void paint (Graphics& g) override
     {
         plate (g, getLocalBounds().toFloat().reduced (1)); const float w = ((float) getWidth() - 30) / 2; for (int i = 0; i < 2; ++i)
@@ -208,9 +208,13 @@ struct PlayView : Component, Ticker
     }
     void paint (Graphics& g) override
     {
+        cache.draw (g, *this, [this] (Graphics& q) { fixedArt (q); }); g.setColour (col::ink); g.setFont (text (12.5f)); const int o = keys.shift; g.drawText ("Octave " + String (o > 0 ? "+" : "") + String (o), Rectangle<int> (60, 708, 108, 26), Justification::centred, false);
+    }
+    PaintCache cache; void fixedArt (Graphics& g)
+    {
         const auto d = device().toFloat(); DropShadow (Colour (0xff4a5f80).withAlpha (0.28f), 18, { 0, 9 }).drawForPath (g, rounded (d.reduced (3), 20)); g.setColour (Colours::white); g.fillRoundedRectangle (d.expanded (1.5f).translated (0, 0.8f), 21); darkPlate (g, d, 20); g.setColour (col::rim); g.fillRoundedRectangle (stage.getBounds().toFloat().expanded (1.6f), 15.5f);
         for (float x : { d.getX() + 158, d.getRight() - 172 }) { g.setColour (Colours::black.withAlpha (0.35f)); g.fillRoundedRectangle (x, d.getBottom() - 60, 1.6f, 46, 1); g.setColour (Colours::white.withAlpha (0.06f)); g.fillRect (x + 1.8f, d.getBottom() - 59, 0.8f, 44.0f); }
-        plate (g, Rectangle<float> (20, 596, (float) W - 40, 178)); g.setColour (col::ink); g.setFont (text (12.5f)); const int o = keys.shift; g.drawText ("Octave " + String (o > 0 ? "+" : "") + String (o), Rectangle<int> (60, 708, 108, 26), Justification::centred, false);
+        plate (g, Rectangle<float> (20, 596, (float) W - 40, 178)); 
     }
     void tick() override
     {

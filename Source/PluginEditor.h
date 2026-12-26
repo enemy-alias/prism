@@ -17,7 +17,7 @@ public:
     void step();                    // one interface frame; also used by the tests
     struct Root;
 private:
-    void timerCallback() override { step(); }
+    void timerCallback() override; double lastFrame = 0, late = 0; int sinceChange = 0;
     Processor& proc; ui::Look look; std::unique_ptr<Root> root; bool ready = false;
 };
 } // namespace prism

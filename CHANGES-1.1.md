@@ -17,7 +17,7 @@ Each line is one change that a player can see, hear, or use.
 12. A readout display names the control under the pointer, and shows key and tempo at rest.
 13. A value bubble appears beside the control being used.
 14. Controls glide to their new values when a preset, a snapshot, or Dice moves them.
-15. The interface runs at up to 60 frames per second and slows itself down when the computer is busy.
+15. The interface paces itself: when the host needs the time, it draws fewer frames.
 16. The canvas is larger: 1320 x 840 instead of 1180 x 760.
 17. Modulated knobs show the range of the modulation and its present position.
 18. A cable follows a modulation drag, and every valid target lights up.
