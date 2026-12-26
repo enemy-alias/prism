@@ -3,9 +3,10 @@ on:
   workflow_dispatch:
   push:
     branches: [host-test]
+permissions: { contents: write }
 jobs:
   look:
-    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-15-intel] } }
+    strategy: { fail-fast: false, matrix: { os: [macos-15] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -15,8 +16,12 @@ jobs:
           mkdir -p out && clang++ -std=c++17 -fobjc-arc tests/mac/host.mm -o host -framework Cocoa -framework AudioToolbox -framework CoreAudioKit -framework AVFoundation
           C=~/Library/Audio/Plug-Ins/Components; mkdir -p $C
           for V in build-2 build-3; do echo "== $V"; rm -rf $C/PRISM.component; curl -fsSL -o p.zip https://github.com/enemy-alias/prism/releases/download/$V/PRISM-AU.zip; ditto -x -k p.zip $C/; killall -9 AudioComponentRegistrar || true; sleep 2; mkdir -p out/$V; perl -e 'alarm 120; exec @ARGV' ./host out/$V || echo "exit $?"; done
-          echo "== 1.1 copied over 1.0 in place"; rm -rf $C/PRISM.component; curl -fsSL -o a.zip https://github.com/enemy-alias/prism/releases/download/build-2/PRISM-AU.zip; ditto -x -k a.zip $C/; killall -9 AudioComponentRegistrar || true; sleep 2; mkdir -p out/before out/over; ./host out/before | tail -1 || true; mkdir n; ditto -x -k p.zip n; for f in Info.plist PkgInfo MacOS/PRISM _CodeSignature/CodeResources; do cat n/PRISM.component/Contents/$f > $C/PRISM.component/Contents/$f; done; codesign -vv $C/PRISM.component || true; sleep 1; perl -e 'alarm 120; exec @ARGV' ./host out/over || echo "exit $?"
+          echo "== 1.1 copied over 1.0 in place"; rm -rf $C/PRISM.component; curl -fsSL -o a.zip https://github.com/enemy-alias/prism/releases/download/build-2/PRISM-AU.zip; ditto -x -k a.zip $C/; killall -9 AudioComponentRegistrar || true; sleep 2; mkdir -p out/before out/over; ./host out/before || true; mkdir n; ditto -x -k p.zip n; for f in Info.plist PkgInfo MacOS/PRISM _CodeSignature/CodeResources; do cat n/PRISM.component/Contents/$f > $C/PRISM.component/Contents/$f; done; codesign -vv $C/PRISM.component || true; sleep 1; perl -e 'alarm 120; exec @ARGV' ./host out/over || echo "exit $?"
           find ~/Library -name "PRISM.settings" -exec cat {} \; || true; ls ~/Library/Logs/DiagnosticReports || true; for f in ~/Library/Logs/DiagnosticReports/*.ips; do grep -m3 -E "termination|exception|CODESIGN" "$f" | cut -c1-600; done || true
+      - name: Pictures
+        if: always()
+        run: |
+          mkdir pics && cd pics && cp -R ../out/* . && git init -q -b host-out && git add -A && git -c user.name=ci -c user.email=ci@localhost commit -qm pictures && git push -qf https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git host-out
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "host-${{ matrix.os }}", path: out }
