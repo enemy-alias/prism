@@ -1,0 +1,48 @@
+name: build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -DPRISM_BUILD=${{ github.run_number }} -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+      - name: Build
+        run: cmake --build build --config Release -j 4
+      - name: Test the engine and the plug-in
+        run: ctest --test-dir build --output-on-failure
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: PRISM-tests
+          path: |
+            build/*.png
+            build/Testing/Temporary/LastTest.log
+      - name: Sign and package
+        run: |
+          COMP=$(find build -name PRISM.component -type d -path "*artefacts*" | head -1)
+          test -n "$COMP"
+          lipo -archs "$COMP/Contents/MacOS/PRISM"
+          codesign --force --deep -s - "$COMP"
+          mkdir -p dist && ditto -c -k --keepParent "$COMP" dist/PRISM-AU.zip
+      - name: Validate with auval
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          ditto -x -k dist/PRISM-AU.zip ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          sleep 2
+          auval -strict -v aumu Prsm Intm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PRISM-AU
+          path: dist/PRISM-AU.zip
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "build-${{ github.run_number }}" dist/PRISM-AU.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "PRISM 1.0.${{ github.run_number }}" --notes "Audio Unit for macOS 11 or later, Apple silicon and Intel. Engine tests, plug-in tests, and auval passed."
