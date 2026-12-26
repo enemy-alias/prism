@@ -11,11 +11,11 @@ struct Stage : Component, Ticker, ModTarget
 {
     enum View { Surface, Strings, Aurora };
     Host& host; Spectrum& spec; bool compact; int view = Surface; Light light; Image im; float time = 0, density = 0, flash = 0, heat = 0.3f; int corner = -1, tabOver = -1; bool dragging = false, lifting = false, gesture = false; String chordText; double ms = 0; float dens = 1; int lastVoices = 0, quiet = 0, skip = 0;
-    struct Bit { Point<float> p, v; float life, size; Colour c; }; std::vector<Bit> bits; struct Ring { float x, y, life; }; std::vector<Ring> rings; Random rnd; std::array<Point<float>, 40> trail {}; int trailAt = 0;
+    struct Bit { Point<float> p, v; float life, size; Colour c; }; std::vector<Bit> bits; struct Ring { float x, y, life; }; std::vector<Ring> rings; Random rnd; std::array<Point<float>, 20> trail {}; int trailAt = 0;
     static constexpr int FW = 176, FH = 92; std::vector<float> flow = std::vector<float> ((size_t) (FW * FH * 3), 0.0f), flow2 = flow; float lift0 = 0;
     float cx = 0, cy = 0, S = 200; static constexpr float D = 4.0f, tilt = 0.85f; const float ct = std::cos (tilt), st = std::sin (tilt); Rectangle<float> flat;
 
-    Stage (Host& h, Spectrum& s, bool small) : host (h), spec (s), compact (small) { host.addTicker (this); setTitle ("Matter pad"); setOpaque (false); view = small ? Surface : h.proc().settings().getIntValue ("view", Surface); }
+    Stage (Host& h, Spectrum& s, bool small) : host (h), spec (s), compact (small) { host.addTicker (this); setTitle ("Matter pad"); setOpaque (true); view = small ? Surface : h.proc().settings().getIntValue ("view", Surface); }
     ~Stage() override { host.removeTicker (this); }
     int modParam() const override { return pMatX; }
     Processor& p() const { return host.proc(); }
@@ -29,20 +29,20 @@ struct Stage : Component, Ticker, ModTarget
 
     void tick() override
     {
-        if (! isShowing()) return; const float dt = 1.0f / 60.0f; auto& e = p().engine; GrainEvent ge; int got = 0; const bool calm = host.calm(); density += (jlimit (0.0f, 1.0f, e.grainRate.load() / 160.0f) - density) * 0.06f; heat += (spec.bright - heat) * 0.05f;
+        if (! isShowing()) return; const float dt = 1.0f / 30.0f; auto& e = p().engine; GrainEvent ge; int got = 0; const bool calm = host.calm(); density += (jlimit (0.0f, 1.0f, e.grainRate.load() / 160.0f) - density) * 0.12f; heat += (spec.bright - heat) * 0.10f;
         const float px = e.shown[pMatX].load() * 2 - 1, py = e.shown[pMatY].load() * 2 - 1;
-        while (e.grainEvents.pop (ge)) if (! calm && ++got < 6 && bits.size() < 260) { const auto q = place (jlimit (-1.0f, 1.0f, ge.pan * 0.95f), ge.pos * 1.8f - 0.9f, 0.03f); const float s = compact ? 0.7f : 1.0f; bits.push_back ({ q, { (rnd.nextFloat() - 0.5f) * 14 * s, (-18.0f - 46 * rnd.nextFloat() - jmax (0.0f, ge.pitch - 60) * 0.6f) * s }, 1, (1.3f + 2.1f * rnd.nextFloat()) * s, ge.slot ? col::teal : ramp (0.15f + 0.8f * spec.bright + 0.2f * rnd.nextFloat()) }); }
-        const int voices = e.activeVoices.load(); if (voices > lastVoices) { flash = 1; rings.push_back ({ px, py, 1 }); if (rings.size() > 6) rings.erase (rings.begin()); } lastVoices = voices; flash *= 0.94f;
-        for (auto& b : bits) { b.p += b.v * dt; b.v *= 0.993f; b.v.x += (rnd.nextFloat() - 0.5f) * 1.8f; b.life -= dt * 0.75f; } bits.erase (std::remove_if (bits.begin(), bits.end(), [] (const Bit& b) { return b.life <= 0; }), bits.end()); for (auto& r : rings) r.life -= dt * 1.1f; rings.erase (std::remove_if (rings.begin(), rings.end(), [] (const Ring& r) { return r.life <= 0; }), rings.end());
+        while (e.grainEvents.pop (ge)) if (! calm && ++got < 10 && bits.size() < 260) { const auto q = place (jlimit (-1.0f, 1.0f, ge.pan * 0.95f), ge.pos * 1.8f - 0.9f, 0.03f); const float s = compact ? 0.7f : 1.0f; bits.push_back ({ q, { (rnd.nextFloat() - 0.5f) * 14 * s, (-18.0f - 46 * rnd.nextFloat() - jmax (0.0f, ge.pitch - 60) * 0.6f) * s }, 1, (1.3f + 2.1f * rnd.nextFloat()) * s, ge.slot ? col::teal : ramp (0.15f + 0.8f * spec.bright + 0.2f * rnd.nextFloat()) }); }
+        const int voices = e.activeVoices.load(); if (voices > lastVoices) { flash = 1; rings.push_back ({ px, py, 1 }); if (rings.size() > 6) rings.erase (rings.begin()); } lastVoices = voices; flash *= 0.88f;
+        for (auto& b : bits) { b.p += b.v * dt; b.v *= 0.986f; b.v.x += (rnd.nextFloat() - 0.5f) * 2.6f; b.life -= dt * 0.75f; } bits.erase (std::remove_if (bits.begin(), bits.end(), [] (const Bit& b) { return b.life <= 0; }), bits.end()); for (auto& r : rings) r.life -= dt * 1.1f; rings.erase (std::remove_if (rings.begin(), rings.end(), [] (const Ring& r) { return r.life <= 0; }), rings.end());
         trail[(size_t) trailAt] = { px, py }; trailAt = (trailAt + 1) % (int) trail.size();
-        const bool active = spec.level > 0.002f || ! bits.empty() || dragging || flash > 0.02f || ! rings.empty(); quiet = active ? 0 : quiet + 1; const int every = calm ? 3 : quiet > 40 ? 4 : ms > 9 ? 2 : 1; time += dt * (0.45f + spec.level * 1.5f) * (calm ? 0.3f : 1.0f); if (++skip % every) return;
+        const bool active = spec.level > 0.002f || ! bits.empty() || dragging || flash > 0.02f || ! rings.empty(); quiet = active ? 0 : quiet + 1; const int every = calm ? 3 : quiet > 20 ? 4 : ms > 12 ? 2 : 1; time += dt * (0.45f + spec.level * 1.5f) * (calm ? 0.3f : 1.0f); if (++skip % every) return;
         const double t0 = Time::getMillisecondCounterHiRes(); render(); ms += (Time::getMillisecondCounterHiRes() - t0 - ms) * 0.08; repaint();
     }
 
     void render()
     {
         const float want = ms > 14 ? 1.0f : jlimit (1.0f, 1.5f, dens); const int w = roundToInt ((float) getWidth() * want), h = roundToInt ((float) getHeight() * want); if (w < 8 || h < 8) return;
-        light.size (w, h); if (im.getWidth() != w || im.getHeight() != h) im = Image (Image::RGB, w, h, true, SoftwareImageType()); light.clear(); const float q = (float) w / (float) getWidth();
+        light.size (w, h); if (im.getWidth() != w || im.getHeight() != h) im = Image (Image::RGB, w, h, true, NativeImageType()); light.clear(); const float q = (float) w / (float) getWidth();
         if (view == Surface) surface (q); else if (view == Strings) strings (q); else aurora (q);
         // sparks: one per grain
         for (const auto& b : bits) { const float a = jmin (1.0f, b.life * 2) * 1.6f; light.blob (b.p.x * q, b.p.y * q, b.size * q * 1.8f, b.c.getFloatRed() * a, b.c.getFloatGreen() * a, b.c.getFloatBlue() * a); }
@@ -90,7 +90,7 @@ struct Stage : Component, Ticker, ModTarget
 
     void paint (Graphics& g) override
     {
-        dens = g.getInternalContext().getPhysicalPixelScaleFactor(); const auto r = getLocalBounds().toFloat(); { Graphics::ScopedSaveState s (g); g.reduceClipRegion (rounded (r, compact ? 5.0f : 14.0f)); if (im.isValid()) g.drawImage (im, r); else g.fillAll (col::glass); }
+        dens = g.getInternalContext().getPhysicalPixelScaleFactor(); const auto r = getLocalBounds().toFloat(); g.fillAll (col::rim); { Graphics::ScopedSaveState s (g); g.reduceClipRegion (rounded (r, compact ? 5.0f : 14.0f)); if (im.isValid()) g.drawImage (im, r); else g.fillAll (col::glass); }
         auto& e = p().engine; const float X = e.shown[pMatX].load() * 2 - 1, Y = e.shown[pMatY].load() * 2 - 1, Z = e.shown[pMatZ].load(); const Colour hair = Colours::white.withAlpha (0.20f); const bool dropping = host.dragSource() != 0;
         // frequency marks for the two spectrum views
         if (view != Surface) for (float hz : { 100.0f, 1000.0f, 10000.0f }) { const float x = flat.getX() + Spectrum::posOf (hz) * flat.getWidth(); if (x > flat.getRight()) continue; g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.0f), 0, flat.getY() - 10, Colours::white.withAlpha (0.22f), 0, flat.getCentreY(), false)); g.fillRect (x, flat.getY(), 0.8f, flat.getHeight()); g.setColour (col::dim); g.setFont (text (11)); g.drawText (hz < 1000 ? "100 Hz" : String ((int) hz / 1000) + " kHz", Rectangle<float> (x - 30, flat.getBottom() + 4, 60, 14), Justification::centred, false); }

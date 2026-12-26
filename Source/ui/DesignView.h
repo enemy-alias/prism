@@ -52,7 +52,7 @@ struct LayersPage : Page
     {
         sel = l; env = std::make_unique<EnvGraph> (host, layerP (l, LAttack), layerP (l, LDecay), layerP (l, LSustain), layerP (l, LRelease), col::layer[l], String (layerNames[l]) + " envelope"); addAndMakeVisible (*env); adsr.clear(); const std::pair<int, const char*> k[] = { { LAttack, "Attack" }, { LDecay, "Decay" }, { LSustain, "Sustain" }, { LRelease, "Release" } }; for (auto& q : k) addAndMakeVisible (adsr.add (new Knob (host, layerP (l, q.first), q.second))); oct = std::make_unique<Stepper> (host, layerP (l, LOct), "Octave"); addAndMakeVisible (*oct); resized(); repaint(); for (auto& r : rows) if (r.tab) r.tab->repaint(); drop.repaint();
     }
-    void refresh() override { drop.repaint(); for (auto& r : rows) r.ms->repaint(); }
+    void refresh() override { drop.repaint(); for (auto& r : rows) r.ms->repaint(); cache.reset(); repaint(); }
     static constexpr int mh = 262; Rectangle<int> column (int c) const { const int x = mx + 58, w = (getWidth() - x - 10) / kColumns; return { x + c * w, 32, w, mh - 34 }; }
     void resized() override
     {
@@ -63,7 +63,8 @@ struct LayersPage : Page
         mix.setBounds (mx, 0, 300, 26); for (int c = 0; c < kColumns; ++c) { auto r = column (c).reduced (6, 0); r.removeFromTop (34); for (int t = 0; t < kTones; ++t) { auto q = r.removeFromTop (31); q.removeFromBottom (6); bars[(c * kTones + t) * 3]->setBounds (q.removeFromTop (14)); q.removeFromTop (3); bars[(c * kTones + t) * 3 + 1]->setBounds (q.removeFromLeft (q.getWidth() / 2).withTrimmedRight (2)); bars[(c * kTones + t) * 3 + 2]->setBounds (q.withTrimmedLeft (2)); } }
         auto r = Rectangle<int>::leftTopRightBottom (mx, mh + 8, getWidth(), getHeight()).reduced (12, 12); drop.setBounds (r.removeFromRight (168)); r.removeFromRight (12); if (env) env->setBounds (r.removeFromLeft (258)); r.removeFromLeft (10); if (oct) oct->setBounds (r.removeFromBottom (46).withWidth (124).withTrimmedTop (4)); const int w = r.getWidth() / jmax (1, adsr.size()); for (auto* k : adsr) k->setBounds (r.removeFromLeft (w).withSizeKeepingCentre (jmin (w - 6, 84), jmin (r.getHeight(), 96)));
     }
-    void paint (Graphics& g) override
+    PaintCache cache; void paint (Graphics& g) override { cache.draw (g, *this, [this] (Graphics& q) { art (q); }); }
+    void art (Graphics& g)
     {
         for (int l = 0; l < kLayers; ++l) { g.setColour (col::tab.withAlpha (0.55f)); g.fillPath (rounded (Rectangle<float> (360, (float) (l * (sh + 2)), 56, 26), 11, false, false, false, true)); if (l) { g.setColour (col::shade.withAlpha (0.5f)); g.fillRect (0.0f, (float) (l * (sh + 2)) - 1.6f, (float) lw, 0.9f); } }
         well (g, Rectangle<int>::leftTopRightBottom (mx, 30, getWidth(), mh).toFloat().reduced (1)); g.setFont (text (12.5f)); for (int c = 0; c < kColumns; ++c) { const auto r = column (c).toFloat(); if (c) { g.setColour (Colours::white.withAlpha (0.06f)); g.fillRect (r.getX(), r.getY() + 8, 0.8f, r.getHeight() - 18); } const bool quiet = host.proc().engine.shared.gate[c].load() < 0.5f; g.setColour (quiet ? col::dim.withAlpha (0.5f) : col::layer[c]); g.setFont (text (13)); g.drawText (layerNames[c], r.reduced (6, 0).withHeight (22).translated (0, 2), Justification::centredLeft, false); g.setColour (col::dim.withAlpha (0.8f)); g.setFont (text (9.5f)); g.drawText ("Detune", r.reduced (6, 0).withHeight (11).translated (0, 21), Justification::centredLeft, false); g.drawText ("Pan", r.reduced (6, 0).withHeight (11).translated (r.getWidth() * 0.5f - 4, 21), Justification::centredLeft, false); }
@@ -79,20 +80,21 @@ struct FilterPage : Page
     { setInterceptsMouseClicks (true, true); for (Component* c : std::initializer_list<Component*> { &head, &graph, &env }) addAndMakeVisible (c); env.live = [&h] { return h.proc().engine.sourceValue[SEnv1].load(); }; const std::pair<int, const char*> k[] = { { pFlCutoff, "Cutoff" }, { pFlRes, "Resonance" }, { pFlDrive, "Drive" }, { pFlEnv, "Envelope 1" }, { pFlKey, "Key follow" }, { pFlSpread, "Stereo offset" }, { pFlMix, "Mix" } }; for (auto& q : k) addAndMakeVisible (knobs.add (new Knob (h, q.first, q.second))); }
     Rectangle<float> typeKey (int i) const { return Rectangle<float> ((float) getWidth() - 372 + (float) (i % 2) * 187, 30 + (float) (i / 2) * 50, 183, 46); }
     void resized() override { head.setBounds (0, 0, 320, 26); graph.setBounds (0, 30, getWidth() - 384, 316); env.setBounds (getWidth() - 372, 290, 372, getHeight() - 290); auto r = Rectangle<int> (0, 354, getWidth() - 384, getHeight() - 354).reduced (14, 8); const int w = r.getWidth() / knobs.size(); for (auto* k : knobs) k->setBounds (r.removeFromLeft (w).withSizeKeepingCentre (96, 94)); }
-    void paint (Graphics& g) override
+    PaintCache cache; void paint (Graphics& g) override { cache.draw (g, *this, [this] (Graphics& q) { art (q); }); }
+    void art (Graphics& g)
     {
         plate (g, Rectangle<float> (0, 354, (float) getWidth() - 384, (float) getHeight() - 354).reduced (1)); const int cur = (int) host.proc().value (pFlType);
         for (int i = 0; i < kFilters; ++i) { const auto r = typeKey (i); const bool on = i == cur; keycap (g, r, on ? Key::Active : Key::Dark, over == i); Path q; const auto a = r.reduced (12, 11).withWidth (52); for (int k = 0; k <= 40; ++k) { const float hz = 90 * std::exp2 ((float) k / 40 * 6.4f), y = a.getY() + jlimit (0.0f, 1.0f, (16 - VoiceFilter::responseDb (i, 800, 0.45f, hz)) / 46) * a.getHeight(); k ? q.lineTo (a.getX() + (float) k / 40 * a.getWidth(), y) : q.startNewSubPath (a.getX(), y); } g.setColour (on ? col::teal : col::dim); g.strokePath (q, PathStrokeType (1.5f, PathStrokeType::curved)); g.setColour (on ? Colours::white : col::lit); g.setFont (text (13)); g.drawText (filterNames[i], r.withTrimmedLeft (76), Justification::centredLeft, false); }
     }
     int at (Point<float> q) const { for (int i = 0; i < kFilters; ++i) if (typeKey (i).contains (q)) return i; return -1; }
-    void mouseMove (const MouseEvent& e) override { const int o = at (e.position); if (o != over) { over = o; repaint(); } } void mouseExit (const MouseEvent&) override { over = -1; repaint(); }
-    void mouseDown (const MouseEvent& e) override { const int i = at (e.position); if (i < 0) return; auto& p = host.proc(); p.checkpoint(); p.param (pFlType).beginChangeGesture(); p.setValue (pFlType, (float) i); p.param (pFlType).endChangeGesture(); if (p.value (pFlOn) < 0.5f) p.setValue (pFlOn, 1); host.changed(); repaint(); } void refresh() override { repaint(); head.repaint(); }
+    void mouseMove (const MouseEvent& e) override { const int o = at (e.position); if (o != over) { over = o; cache.reset(); repaint(); } } void mouseExit (const MouseEvent&) override { over = -1; cache.reset(); repaint(); }
+    void mouseDown (const MouseEvent& e) override { const int i = at (e.position); if (i < 0) return; auto& p = host.proc(); p.checkpoint(); p.param (pFlType).beginChangeGesture(); p.setValue (pFlType, (float) i); p.param (pFlType).endChangeGesture(); if (p.value (pFlOn) < 0.5f) p.setValue (pFlOn, 1); host.changed(); cache.reset(); repaint(); } void refresh() override { cache.reset(); repaint(); head.repaint(); }
 };
 
 // ---- Chords and arpeggiator --------------------------------------------------------------------------------------
 struct ChordMap : Component, Ticker
 {
-    Host& host; uint32 rev = 0; int dk = -1, dt = -1, start = 0, sounding = -1; ChordMap (Host& h) : host (h) { host.addTicker (this); setTitle ("Chord map"); } ~ChordMap() override { host.removeTicker (this); if (sounding >= 0) host.proc().uiNote (sounding, false); }
+    Host& host; uint32 rev = 0; int dk = -1, dt = -1, start = 0, sounding = -1; ChordMap (Host& h) : host (h) { host.addTicker (this); setTitle ("Chord map"); setBufferedToImage (true); } ~ChordMap() override { host.removeTicker (this); if (sounding >= 0) host.proc().uiNote (sounding, false); }
     void tick() override { const uint32 r = host.proc().revision.load(); if (r != rev && isShowing()) { rev = r; repaint(); } }
     Rectangle<float> cell (int k, int row) const { const float w = ((float) getWidth() - 12) / 12, h = ((float) getHeight() - 46) / kTones; return row < 0 ? Rectangle<float> (6 + (float) k * w, 7, w, 31) : Rectangle<float> (6 + (float) k * w, 39 + (float) (kTones - 1 - row) * h, w, h); }
     void paint (Graphics& g) override
@@ -138,7 +140,8 @@ struct ChordsPage : Page
     }
     void list (Component& at, int n, std::function<String (int)> name, std::function<void (int)> done) { PopupMenu m; for (int i = 0; i < n; ++i) m.addItem (i + 1, name (i)); Component::SafePointer<ChordsPage> self (this); m.showMenuAsync (PopupMenu::Options().withTargetComponent (at).withParentComponent (editorOf (this)), [self, done] (int c) { if (self != nullptr && c > 0) done (c - 1); }); }
     void refresh() override { for (Component* c : std::initializer_list<Component*> { &key, &scale, &size, &map, &arpHead }) c->repaint(); }
-    void paint (Graphics& g) override { const float w = (float) getWidth(); plate (g, Rectangle<float> (0, 30, lw, th - 30).reduced (1)); plate (g, Rectangle<float> (w - 104, 30, 104, th - 30).reduced (1)); plate (g, Rectangle<float> (0, th + 38, w, (float) getHeight() - th - 38).reduced (1)); }
+    PaintCache cache; void paint (Graphics& g) override { cache.draw (g, *this, [this] (Graphics& q) { art (q); }); }
+    void art (Graphics& g) { const float w = (float) getWidth(); plate (g, Rectangle<float> (0, 30, lw, th - 30).reduced (1)); plate (g, Rectangle<float> (w - 104, 30, 104, th - 30).reduced (1)); plate (g, Rectangle<float> (0, th + 38, w, (float) getHeight() - th - 38).reduced (1)); }
     void resized() override
     {
         head.setBounds (0, 0, 320, 26); auto l = Rectangle<int> (0, 30, lw, th - 30).reduced (14, 9); auto t = l.removeFromTop (26); on.setBounds (t.removeFromLeft (170)); lead.setBounds (t); l.removeFromTop (6); Component* m[8] = { &key, &scale, &size, &voicing, &inv, &order, &vmode, &tuning }; const int mh2 = l.getHeight() / 4; for (int i = 0; i < 8; ++i) m[i]->setBounds (l.getX() + (i % 2) * (l.getWidth() / 2 + 4), l.getY() + (i / 2) * mh2, l.getWidth() / 2 - 4, 43);
@@ -155,8 +158,8 @@ struct Wave : Component, Ticker, FileDragAndDropTarget, ModTarget
     int pp() const { return slot ? pGrainPosB : pGrainPosA; } int modParam() const override { return pp(); } Colour c() const { return slot ? col::teal : col::lime; }
     void tick() override
     {
-        if (! isShowing()) return; auto& p = host.proc(); const float x = p.engine.shown[pp()].load(), m = p.engine.shown[pGrainMorph].load(), share = slot ? m : 1 - m; rate += p.engine.grainRate.load() / 60.0f * share; const float spray = p.engine.shown[pGrainSpray].load() * 0.5f; bool any = ! marks.empty();
-        while (rate >= 1) { rate -= 1; if (marks.size() < 60) { float q = x + (rnd.nextFloat() * 2 - 1) * spray; q -= std::floor (q); marks.push_back ({ q, rnd.nextFloat(), 1 }); any = true; } } if (rate > 1) rate = 0; for (auto& k : marks) k.a -= 0.05f; marks.erase (std::remove_if (marks.begin(), marks.end(), [] (const Mark& k) { return k.a <= 0; }), marks.end());
+        if (! isShowing()) return; auto& p = host.proc(); const float x = p.engine.shown[pp()].load(), m = p.engine.shown[pGrainMorph].load(), share = slot ? m : 1 - m; rate += p.engine.grainRate.load() / 30.0f * share; const float spray = p.engine.shown[pGrainSpray].load() * 0.5f; bool any = ! marks.empty();
+        while (rate >= 1) { rate -= 1; if (marks.size() < 60) { float q = x + (rnd.nextFloat() * 2 - 1) * spray; q -= std::floor (q); marks.push_back ({ q, rnd.nextFloat(), 1 }); any = true; } } if (rate > 1) rate = 0; for (auto& k : marks) k.a -= 0.10f; marks.erase (std::remove_if (marks.begin(), marks.end(), [] (const Mark& k) { return k.a <= 0; }), marks.end());
         if (any || rev != p.revision.load() || std::abs (x - pos) > 0.001f || host.dragSource() != 0) { rev = p.revision.load(); pos = x; repaint(); }
     }
     Rectangle<float> area() const { return getLocalBounds().toFloat().reduced (14, 10).withTrimmedTop (30).withTrimmedBottom (2); }
@@ -195,13 +198,14 @@ struct GrainsPage : Page
     }
     void refresh() override { a.repaint(); b.repaint(); ms.repaint(); for (auto* k : knobs) k->repaint(); }
     void resized() override { head.setBounds (0, 0, 300, 26); ms.setBounds (308, 0, 64, 26); const int w = getWidth() / 2 - 5; a.setBounds (0, 32, w, 236); b.setBounds (getWidth() - w, 32, w, 236); capA.setBounds (w - 262, 41, 92, 25); capB.setBounds (getWidth() - 262, 41, 92, 25); morph.setBounds (getWidth() / 2 - 330, 294, 660, 24); auto r = Rectangle<int> (0, 334, getWidth(), getHeight() - 334).reduced (12, 10); auto s = r.removeFromRight (196); auto t = s.removeFromTop (43); window.setBounds (t); s.removeFromTop (4); sync.setBounds (s.removeFromBottom (22)); shape.setBounds (s.withTrimmedBottom (2)); r.removeFromRight (12); const int kw = r.getWidth() / knobs.size(); for (auto* k : knobs) k->setBounds (r.removeFromLeft (kw).withSizeKeepingCentre (kw - 4, 96)); }
-    void paint (Graphics& g) override { plate (g, Rectangle<float> (0, 334, (float) getWidth(), (float) getHeight() - 334).reduced (1)); const auto m = morph.getBounds().toFloat(); bracket (g, m.getX(), m.getRight(), m.getY() - 11, "Grain Morph"); g.setFont (text (16)); g.setColour (col::ink); g.drawText ("A", m.withX (m.getX() - 40).withWidth (28), Justification::centredRight, false); g.drawText ("B", m.withX (m.getRight() + 12).withWidth (28), Justification::centredLeft, false); }
+    PaintCache cache; void paint (Graphics& g) override { cache.draw (g, *this, [this] (Graphics& q) { art (q); }); }
+    void art (Graphics& g) { plate (g, Rectangle<float> (0, 334, (float) getWidth(), (float) getHeight() - 334).reduced (1)); const auto m = morph.getBounds().toFloat(); bracket (g, m.getX(), m.getRight(), m.getY() - 11, "Grain Morph"); g.setFont (text (16)); g.setColour (col::ink); g.drawText ("A", m.withX (m.getX() - 40).withWidth (28), Justification::centredRight, false); g.drawText ("B", m.withX (m.getRight() + 12).withWidth (28), Justification::centredLeft, false); }
 };
 
 // ---- Matter -----------------------------------------------------------------------------------------------------
 struct PartialPlot : Component, Ticker
 {
-    Host& host; std::array<float, 12> key {}; PartialPlot (Host& h) : host (h) { host.addTicker (this); setInterceptsMouseClicks (false, false); } ~PartialPlot() override { host.removeTicker (this); }
+    Host& host; std::array<float, 12> key {}; PartialPlot (Host& h) : host (h) { host.addTicker (this); setBufferedToImage (true); setInterceptsMouseClicks (false, false); } ~PartialPlot() override { host.removeTicker (this); }
     void tick() override { if (! isShowing()) return; auto& e = host.proc().engine; std::array<float, 12> k {}; int n = 0; for (int i : { pMatX, pMatY, pMatZ, pMat0, pMat1, pMat2, pMat3, pMatStretch, pMatDecay }) k[(size_t) n++] = e.shown[i].load(); if (k != key) { key = k; repaint(); } }
     void paint (Graphics& g) override
     {
@@ -220,7 +224,8 @@ struct MatterPage : Page
         const std::pair<int, const char*> k[] = { { pMatX, "Pad X" }, { pMatY, "Pad Y" }, { pMatZ, "Overtones" }, { pMatStrike, "Hardness" }, { pMatFeed, "Layer feed" }, { pMatDecay, "Decay" }, { pMatStretch, "Stretch" }, { pMatWidth, "Width" }, { pMatLevel, "Level" } }; for (auto& q : k) addAndMakeVisible (knobs.add (new Knob (h, q.first, q.second)));
     }
     static constexpr int lw = 520; void resized() override { head.setBounds (0, 0, 300, 26); stage.setBounds (3, 33, lw - 6, getHeight() - 36); auto r = getLocalBounds().withTrimmedLeft (lw + 10); auto c = r.removeFromTop (46); const int cw = c.getWidth() / 4; for (auto* s : corners) s->setBounds (c.removeFromLeft (cw).reduced (4, 1)); r.removeFromTop (10); auto k = r.removeFromBottom (124).reduced (10, 10); r.removeFromBottom (8); plot.setBounds (r); const int kw = k.getWidth() / knobs.size(); for (auto* q : knobs) q->setBounds (k.removeFromLeft (kw).withSizeKeepingCentre (kw - 2, 94)); }
-    void paint (Graphics& g) override { well (g, stage.getBounds().toFloat().expanded (2), 7); plate (g, Rectangle<float> (lw + 10, (float) getHeight() - 124, (float) getWidth() - lw - 10, 124).reduced (1)); }
+    PaintCache cache; void paint (Graphics& g) override { cache.draw (g, *this, [this] (Graphics& q) { art (q); }); }
+    void art (Graphics& g) { well (g, stage.getBounds().toFloat().expanded (2), 7); plate (g, Rectangle<float> (lw + 10, (float) getHeight() - 124, (float) getWidth() - lw - 10, 124).reduced (1)); }
 };
 
 // ---- Effects ----------------------------------------------------------------------------------------------------
@@ -271,7 +276,7 @@ struct FxPage : Page
 inline bool bipolarSource (int s) { return lfoOf (s) >= 0 || s == SSeq1 || s == SSeq2 || s == SKey || s == SChaosX || s == SChaosY; }
 struct SourceChip : Component, Ticker
 {
-    Host& host; int src; bool drag = false, over = false; float v = 0; std::function<bool()> selected; std::function<void()> pick; SourceChip (Host& h, int s) : host (h), src (s) { setTitle (srcNames[s]); setMouseCursor (MouseCursor::DraggingHandCursor); host.addTicker (this); } ~SourceChip() override { host.removeTicker (this); }
+    Host& host; int src; bool drag = false, over = false; float v = 0; std::function<bool()> selected; std::function<void()> pick; SourceChip (Host& h, int s) : host (h), src (s) { setTitle (srcNames[s]); setMouseCursor (MouseCursor::DraggingHandCursor); setBufferedToImage (true); host.addTicker (this); } ~SourceChip() override { host.removeTicker (this); }
     void tick() override { if (! isShowing()) return; const float x = host.proc().engine.sourceValue[src].load(); if (std::abs (x - v) > 0.012f) { v = x; repaint (0, getHeight() - 7, getWidth(), 7); } }
     void paint (Graphics& g) override
     {
@@ -313,7 +318,7 @@ struct SourceScope : Component, Ticker      // draws and edits the selected sour
 
 struct RouteList : Component, Ticker
 {
-    Host& host; uint32 rev = 0; int row = -1; float start = 0; int scroll = 0, over = -1; RouteList (Host& h) : host (h) { host.addTicker (this); setTitle ("Modulation routes"); } ~RouteList() override { host.removeTicker (this); }
+    Host& host; uint32 rev = 0; int row = -1; float start = 0; int scroll = 0, over = -1; RouteList (Host& h) : host (h) { host.addTicker (this); setTitle ("Modulation routes"); setBufferedToImage (true); } ~RouteList() override { host.removeTicker (this); }
     void tick() override { const uint32 r = host.proc().revision.load(); if (r != rev && isShowing()) { rev = r; repaint(); } }
     std::vector<int> used() const { std::vector<int> v; for (int i = 0; i < kRoutes; ++i) if (host.proc().meta.routes[(size_t) i].src != 0) v.push_back (i); return v; }
     static constexpr int rh = 24, top = 6; Rectangle<float> amountBox (float y) const { return { (float) getWidth() - 116, y + 7, 86, rh - 14 }; } Rectangle<float> viaBox (float y) const { return { (float) getWidth() - 232, y + 2, 72, rh - 4 }; }
@@ -350,7 +355,7 @@ struct ModDock : Component
         if (const int l = lfoOf (s); l >= 0) { K (lfoP (l, 0), "Rate"); K (lfoP (l, 4), "Fade in"); K (lfoP (l, 5), "Phase"); S (lfoP (l, 1), "Shape"); T (lfoP (l, 2), "Sync"); T (lfoP (l, 3), "Retrigger"); } else if (const int q = envOf (s); q >= 0) { K (envP (q, 0), "Attack"); K (envP (q, 1), "Decay"); K (envP (q, 2), "Sustain"); K (envP (q, 3), "Release"); env = std::make_unique<EnvGraph> (host, envP (q, 0), envP (q, 1), envP (q, 2), envP (q, 3), col::mod); env->live = [this, s] { return host.proc().engine.sourceValue[s].load(); }; addAndMakeVisible (*env); } else if (s == SSeq1 || s == SSeq2) { const int b = pSeq0 + (s - SSeq1) * 3; K (b + 2, "Glide"); S (b, "Length"); S (b + 1, "Rate"); } else if (s == SChaosX || s == SChaosY) K (pChaosRate, "Rate");
         scope.setVisible (env == nullptr); for (auto* c : edits) addAndMakeVisible (c); for (auto* c : chips) c->repaint(); resized();
     }
-    void paint (Graphics& g) override { plate (g, getLocalBounds().toFloat().withTrimmedTop (30).reduced (1)); g.setColour (col::ink); g.setFont (text (13.5f)); int n = 0; for (auto& r : host.proc().meta.routes) n += r.src != 0; g.drawText ("Routes", getWidth() - rw, 0, 100, 26, Justification::centredLeft, false); g.setColour (col::soft); g.drawText (String (n) + " of " + String (kRoutes), getWidth() - 112, 0, 100, 26, Justification::centredRight, false); }
+    PaintCache cache; void paint (Graphics& g) override { cache.draw (g, *this, [this] (Graphics& q) { plate (q, getLocalBounds().toFloat().withTrimmedTop (30).reduced (1)); }); g.setColour (col::ink); g.setFont (text (13.5f)); int n = 0; for (auto& r : host.proc().meta.routes) n += r.src != 0; g.drawText ("Routes", getWidth() - rw, 0, 100, 26, Justification::centredLeft, false); g.setColour (col::soft); g.drawText (String (n) + " of " + String (kRoutes), getWidth() - 112, 0, 100, 26, Justification::centredRight, false); }
     void resized() override
     {
         head.setBounds (0, 0, 320, 26); auto r = getLocalBounds().withTrimmedTop (30).reduced (12, 11); routes.setBounds (r.removeFromRight (rw - 12)); r.removeFromRight (12); auto l = r.removeFromLeft (cw); const int ch = l.getHeight() / 6; for (int i = 0; i < chips.size(); ++i) chips[i]->setBounds (l.getX() + (i % 4) * cw / 4, l.getY() + (i / 4) * ch, cw / 4 - 3, jmin (30, ch - 2)); r.removeFromLeft (10);
