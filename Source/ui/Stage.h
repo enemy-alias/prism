@@ -1,161 +1,127 @@
 #pragma once
-#include "Widgets.h"
+#include "Light.h"
 
 namespace prism::ui
 {
-// Live spectrum shared by every visualiser: 72 log-spaced bands, plus brightness and level.
-struct Spectrum
-{
-    static constexpr int N = 2048, Bands = 72; Fft fft; std::array<float, N> re {}, im {}, win {}; std::array<float, Bands> band {}; float bright = 0.3f, level = 0; uint32_t last = 0;
-    Spectrum() { fft.init (N); for (int i = 0; i < N; ++i) win[(size_t) i] = 0.5f - 0.5f * std::cos (kTwoPi * (float) i / N); }
-    void update (Processor& p)
-    {
-        const uint32_t w = p.scopePos.load (std::memory_order_acquire); const bool stopped = w == last; last = w; const float sr = (float) jmax (22050.0, p.getSampleRate());
-        for (int i = 0; i < N; ++i) { re[(size_t) i] = stopped ? 0.0f : p.scope[(w - (uint32_t) N + (uint32_t) i) % Processor::kScope].load (std::memory_order_relaxed) * win[(size_t) i]; im[(size_t) i] = 0; }
-        fft.run (re.data(), im.data(), false); float num = 0, den = 1.0e-9f, e = 0;
-        for (int k = 2; k < N / 2; ++k) { const float m = std::sqrt (re[(size_t) k] * re[(size_t) k] + im[(size_t) k] * im[(size_t) k]); re[(size_t) k] = m; const float f = (float) k * sr / N; num += m * m * std::log2 (f / 100.0f); den += m * m; e += m * m; }
-        for (int b = 0; b < Bands; ++b)
-        {
-            const float f0 = 45.0f * std::exp2 ((float) b / Bands * 8.6f), f1 = 45.0f * std::exp2 ((float) (b + 1) / Bands * 8.6f); const int k0 = jlimit (1, N / 2 - 1, (int) (f0 * N / sr)), k1 = jlimit (k0 + 1, N / 2, (int) std::ceil (f1 * N / sr)); float m = 0; for (int k = k0; k < k1; ++k) m = jmax (m, re[(size_t) k]);
-            const float db = 20.0f * std::log10 (m / (N * 0.25f) + 1.0e-6f) + 3.0f * (float) b / 12.0f, v = jlimit (0.0f, 1.0f, (db + 66.0f) / 60.0f); auto& o = band[(size_t) b]; o += (v - o) * (v > o ? 0.6f : 0.16f);
-        }
-        const float lv = std::sqrt (e) / (N * 0.3f); level += (jlimit (0.0f, 1.0f, lv * 2.2f) - level) * (lv * 2.2f > level ? 0.5f : 0.1f); if (e > 1.0e-3f) bright += (jlimit (0.0f, 1.0f, num / den / 6.0f) - bright) * 0.12f;
-    }
-};
-
-// The pad: a slab of glass seen in perspective. Its surface is the standing-wave pattern of the material under the bead,
-// lit by thin-film interference, and it moves with the sound.
+// The pad, seen three ways. Every view is a display and a controller: the bead is Pad X and Pad Y, its height is Overtones.
+//   Surface: strings of light stretched over the standing-wave pattern of the material under the bead.
+//   Strings: a bundle of strings along the spectrum, opened by the energy at each frequency.
+//   Aurora:  the spectrum as moving light, newest at the bottom.
 struct Stage : Component, Ticker, ModTarget
 {
-    static constexpr int G = 160;                                   // height-map size
-    Host& host; Spectrum& spec; bool compact; Image slab; std::vector<float> hmap = std::vector<float> ((size_t) (G * G)), gx = std::vector<float> ((size_t) (G * G)), gy = std::vector<float> ((size_t) (G * G)); float time = 0, hue = 0, density = 0, flash = 0; int corner = -1; bool dragging = false, lifting = false, gesture = false;
-    struct Bit { Point<float> p, v; float life, size, spin, hue; bool ring; }; std::vector<Bit> bits; Random rnd; double renderMs = 0; int lastVoices = 0; int quiet = 0;
-    float cx = 0, cy = 0, S = 200; static constexpr float D = 4.2f, tilt = 0.93f; const float ct = std::cos (tilt), st = std::sin (tilt); Rectangle<int> slabBox; String chordText;
+    enum View { Surface, Strings, Aurora };
+    Host& host; Spectrum& spec; bool compact; int view = Surface; Light light; Image im; float time = 0, density = 0, flash = 0, heat = 0.3f; int corner = -1, tabOver = -1; bool dragging = false, lifting = false, gesture = false; String chordText; double ms = 0; float dens = 1; int lastVoices = 0, quiet = 0, skip = 0;
+    struct Bit { Point<float> p, v; float life, size; Colour c; }; std::vector<Bit> bits; struct Ring { float x, y, life; }; std::vector<Ring> rings; Random rnd; std::array<Point<float>, 40> trail {}; int trailAt = 0;
+    static constexpr int FW = 176, FH = 92; std::vector<float> flow = std::vector<float> ((size_t) (FW * FH * 3), 0.0f), flow2 = flow; float lift0 = 0;
+    float cx = 0, cy = 0, S = 200; static constexpr float D = 4.0f, tilt = 0.85f; const float ct = std::cos (tilt), st = std::sin (tilt); Rectangle<float> flat;
 
-    Stage (Host& h, Spectrum& s, bool small) : host (h), spec (s), compact (small) { host.addTicker (this); setTitle ("Matter pad"); }
+    Stage (Host& h, Spectrum& s, bool small) : host (h), spec (s), compact (small) { host.addTicker (this); setTitle ("Matter pad"); setOpaque (false); view = small ? Surface : h.proc().settings().getIntValue ("view", Surface); }
     ~Stage() override { host.removeTicker (this); }
     int modParam() const override { return pMatX; }
     Processor& p() const { return host.proc(); }
     void resized() override
     {
-        cx = (float) getWidth() * 0.5f; cy = (float) getHeight() * (compact ? 0.48f : 0.515f); S = compact ? jmin ((float) getWidth() * 0.375f, (float) getHeight() * 0.5f) : jmin ((float) getWidth() * 0.24f, (float) getHeight() * 0.535f);
-        const auto a = project (-1, 1, 0), b = project (-1, -1, 0), c = project (1, -1, -0.45f); slabBox = Rectangle<float>::leftTopRightBottom (b.x - 16, a.y - 6, project (1, -1, 0).x + 16, c.y + 14).getSmallestIntegerContainer().getIntersection (getLocalBounds()); slab = Image (Image::ARGB, jmax (1, slabBox.getWidth()), jmax (1, slabBox.getHeight()), true);
+        const float w = (float) getWidth(), h = (float) getHeight(); cx = w * 0.5f; cy = h * (compact ? 0.49f : 0.515f); S = compact ? jmin (w * 0.295f, h * 0.6f) : jmin (w * 0.24f, h * 0.60f); flat = Rectangle<float> (w, h).withTrimmedTop (84).withTrimmedBottom (62).reduced (40, 0);
     }
-    Point<float> project (float u, float v, float h) const { const float y = v * ct + h * st, z = v * st - h * ct, k = D / (D + z); return { cx + S * u * k, cy - S * y * k }; }
-    Point<float> unproject (Point<float> s, float h = 0) const { const float a = (cy - s.y) / S, b = h * st, zc = -h * ct; const float v = (a * (D + zc) - b * D) / (D * ct - a * st), k = D / (D + v * st + zc); return { (s.x - cx) / (S * k), v }; }
+    Point<float> project (float u, float v, float h) const { const float y = v * ct + h * st, z = v * st - h * ct, k = D / (D + z); return { cx + S * 1.28f * u * k, cy - S * y * k }; }
+    Point<float> place (float u, float v, float z) const { return view == Surface ? project (u, v, z) : Point<float> (flat.getX() + (u + 1) * 0.5f * flat.getWidth(), flat.getBottom() - (v + 1) * 0.5f * flat.getHeight()); }
+    Point<float> unplace (Point<float> s) const { if (view != Surface) return { (s.x - flat.getX()) / flat.getWidth() * 2 - 1, (flat.getBottom() - s.y) / flat.getHeight() * 2 - 1 }; const float a = (cy - s.y) / S, v = a * D / (D * ct - a * st), k = D / (D + v * st); return { (s.x - cx) / (S * 1.28f * k), v }; }
 
     void tick() override
     {
-        if (! isShowing()) return; const float dt = 1.0f / 30.0f; auto& e = p().engine; GrainEvent ge; int got = 0; density += (jlimit (0.0f, 1.0f, e.grainRate.load() / 160.0f) - density) * 0.1f;
+        if (! isShowing()) return; const float dt = 1.0f / 60.0f; auto& e = p().engine; GrainEvent ge; int got = 0; const bool calm = host.calm(); density += (jlimit (0.0f, 1.0f, e.grainRate.load() / 160.0f) - density) * 0.06f; heat += (spec.bright - heat) * 0.05f;
         const float px = e.shown[pMatX].load() * 2 - 1, py = e.shown[pMatY].load() * 2 - 1;
-        while (e.grainEvents.pop (ge)) if (++got < 10 && bits.size() < 220) { const float v = ge.pos * 1.8f - 0.9f; const auto q = project (jlimit (-1.0f, 1.0f, ge.pan * 0.95f), v, 0.02f); bits.push_back ({ q, { (rnd.nextFloat() - 0.5f) * 9, -16.0f - 34 * rnd.nextFloat() - jmax (0.0f, ge.pitch - 60) * 0.5f }, 1, (2.2f + 3.6f * rnd.nextFloat()) * (compact ? 0.7f : 1.0f), rnd.nextFloat() * 3.1f, (ge.slot ? 0.33f : 0.08f) + rnd.nextFloat() * 0.10f + spec.bright * 0.15f, false }); }
-        const int voices = e.activeVoices.load(); if (voices > lastVoices) { flash = 1; const auto q = project (px, py, 0); bits.push_back ({ q, {}, 1, 10, 0, hue, true }); } lastVoices = voices; flash *= 0.90f;
-        for (auto& b : bits) { b.p += b.v * dt; b.v *= 0.985f; b.v.x += (rnd.nextFloat() - 0.5f) * 2.4f; b.spin += dt * 2.2f; b.life -= dt * (b.ring ? 1.5f : 0.62f); if (b.ring) b.size += 190 * dt; } bits.erase (std::remove_if (bits.begin(), bits.end(), [] (const Bit& b) { return b.life <= 0; }), bits.end());
-        hue += (0.15f + spec.bright * 0.85f - hue) * 0.06f; const bool active = spec.level > 0.002f || ! bits.empty() || dragging || flash > 0.02f; quiet = active ? 0 : quiet + 1; if (quiet > 20 && quiet % 5) return;     // slow down when silent
-        time += dt * (0.5f + spec.level * 1.4f) * (quiet > 20 ? 5.0f : 1.0f); const double t0 = Time::getMillisecondCounterHiRes(); render(); renderMs += (Time::getMillisecondCounterHiRes() - t0 - renderMs) * 0.1; repaint();
+        while (e.grainEvents.pop (ge)) if (! calm && ++got < 6 && bits.size() < 260) { const auto q = place (jlimit (-1.0f, 1.0f, ge.pan * 0.95f), ge.pos * 1.8f - 0.9f, 0.03f); const float s = compact ? 0.7f : 1.0f; bits.push_back ({ q, { (rnd.nextFloat() - 0.5f) * 14 * s, (-18.0f - 46 * rnd.nextFloat() - jmax (0.0f, ge.pitch - 60) * 0.6f) * s }, 1, (1.3f + 2.1f * rnd.nextFloat()) * s, ge.slot ? col::teal : ramp (0.15f + 0.8f * spec.bright + 0.2f * rnd.nextFloat()) }); }
+        const int voices = e.activeVoices.load(); if (voices > lastVoices) { flash = 1; rings.push_back ({ px, py, 1 }); if (rings.size() > 6) rings.erase (rings.begin()); } lastVoices = voices; flash *= 0.94f;
+        for (auto& b : bits) { b.p += b.v * dt; b.v *= 0.993f; b.v.x += (rnd.nextFloat() - 0.5f) * 1.8f; b.life -= dt * 0.75f; } bits.erase (std::remove_if (bits.begin(), bits.end(), [] (const Bit& b) { return b.life <= 0; }), bits.end()); for (auto& r : rings) r.life -= dt * 1.1f; rings.erase (std::remove_if (rings.begin(), rings.end(), [] (const Ring& r) { return r.life <= 0; }), rings.end());
+        trail[(size_t) trailAt] = { px, py }; trailAt = (trailAt + 1) % (int) trail.size();
+        const bool active = spec.level > 0.002f || ! bits.empty() || dragging || flash > 0.02f || ! rings.empty(); quiet = active ? 0 : quiet + 1; const int every = calm ? 3 : quiet > 40 ? 4 : ms > 9 ? 2 : 1; time += dt * (0.45f + spec.level * 1.5f) * (calm ? 0.3f : 1.0f); if (++skip % every) return;
+        const double t0 = Time::getMillisecondCounterHiRes(); render(); ms += (Time::getMillisecondCounterHiRes() - t0 - ms) * 0.08; repaint();
     }
 
     void render()
     {
-        if (slab.getWidth() < 4) return; auto& e = p().engine; const float X = e.shown[pMatX].load(), Y = e.shown[pMatY].load(), Z = e.shown[pMatZ].load();
-        const int c4[4] = { (int) p().value (pMat0), (int) p().value (pMat1), (int) p().value (pMat2), (int) p().value (pMat3) }; MatterBlend mb; blendMatter (c4, X, Y, Z, p().value (pMatStretch), 1, mb);
-        // six standing waves, taken from the partials that are actually sounding
-        constexpr int K = 6; float am[K]; int mm[K], nn[K]; const float drive = 0.10f + 0.42f * spec.level + 0.10f * flash;
-        for (int k = 0; k < K; ++k) { const float r = mb.ratio[k * 2]; const int q = jlimit (1, 11, roundToInt (std::sqrt (r) * 2.1f)); mm[k] = q; nn[k] = jlimit (0, 11, (int) (r * 1.7f) % (q + 1)); am[k] = drive * std::pow (mb.gain[k * 2], 0.45f) * std::sin (time * (1.1f + 0.63f * (float) k) + (float) k * 1.7f) / (1.0f + 0.22f * (float) q); }
-        float cu[K][G], cv[K][G], su[K][G], sv[K][G]; for (int k = 0; k < K; ++k) for (int i = 0; i < G; ++i) { const float t = (float) i / (G - 1); cu[k][i] = fcos (0.5f * (float) mm[k] * t + 1); cv[k][i] = fcos (0.5f * (float) nn[k] * t + 1); su[k][i] = fcos (0.5f * (float) nn[k] * t + 1); sv[k][i] = fcos (0.5f * (float) mm[k] * t + 1); }
-        const float bx = X * 2 - 1, by = Y * 2 - 1, sag = 0.10f;
-        for (int j = 0; j < G; ++j) for (int i = 0; i < G; ++i)
+        const float want = ms > 14 ? 1.0f : jlimit (1.0f, 1.5f, dens); const int w = roundToInt ((float) getWidth() * want), h = roundToInt ((float) getHeight() * want); if (w < 8 || h < 8) return;
+        light.size (w, h); if (im.getWidth() != w || im.getHeight() != h) im = Image (Image::RGB, w, h, true, SoftwareImageType()); light.clear(); const float q = (float) w / (float) getWidth();
+        if (view == Surface) surface (q); else if (view == Strings) strings (q); else aurora (q);
+        // sparks: one per grain
+        for (const auto& b : bits) { const float a = jmin (1.0f, b.life * 2) * 1.6f; light.blob (b.p.x * q, b.p.y * q, b.size * q * 1.8f, b.c.getFloatRed() * a, b.c.getFloatGreen() * a, b.c.getFloatBlue() * a); }
+        light.finish (im, 0.95f, Colour (0xff1c2340), Colour (0xff111424));
+    }
+    void surface (float q)
+    {
+        auto& e = p().engine; const float X = e.shown[pMatX].load(), Y = e.shown[pMatY].load(), Z = e.shown[pMatZ].load(), bx = X * 2 - 1, by = Y * 2 - 1; const int c4[4] = { (int) p().value (pMat0), (int) p().value (pMat1), (int) p().value (pMat2), (int) p().value (pMat3) }; MatterBlend mb; blendMatter (c4, X, Y, Z, p().value (pMatStretch), 1, mb);
+        // six standing waves, taken from the partials that are sounding
+        constexpr int K = 6, G = 192; float am[K]; int mm[K], nn[K]; const float drive = 0.055f + 0.60f * spec.level + 0.10f * flash; for (int k = 0; k < K; ++k) { const float r = mb.ratio[k * 2]; const int o = jlimit (1, 11, roundToInt (std::sqrt (r) * 2.1f)); mm[k] = o; nn[k] = jlimit (0, 11, (int) (r * 1.7f) % (o + 1)); am[k] = drive * std::pow (mb.gain[k * 2], 0.45f) * std::sin (time * (1.3f + 0.7f * (float) k) + (float) k * 1.7f) / (1.0f + 0.16f * (float) o); }
+        float cu[K][G], cv[K][G]; for (int k = 0; k < K; ++k) for (int i = 0; i < G; ++i) { const float t = (float) i / (G - 1); cu[k][i] = fcos (0.5f * (float) mm[k] * t + 1); cv[k][i] = fcos (0.5f * (float) nn[k] * t + 1); }
+        auto height = [&] (float u, const float* a, const float* b, float v) { const float x = (u + 1) * 0.5f * (G - 1.01f); const int i = (int) x; const float f = x - (float) i; float hh = 0; for (int k = 0; k < K; ++k) hh += a[k] * lerp (cu[k][i], cu[k][i + 1], f) + b[k] * lerp (cv[k][i], cv[k][i + 1], f); const float du = u - bx, dv = v - by, r2 = du * du + dv * dv; float d = 0; for (const auto& r : rings) { const float rr = std::sqrt (r2) - (1 - r.life) * 2.2f; d += std::exp (-rr * rr * 60) * r.life * 0.07f; } return hh * 0.42f - 0.15f * std::exp (-r2 * 16) + d; };
+        // back light: the spectrum standing behind the surface
+        const float horizon = project (0, 1, 0).y * q; for (int b = 0; b < Spectrum::Bands; b += 2) { const float t = (float) b / Spectrum::Bands, v = jmax (spec.band[(size_t) b], spec.band[(size_t) b + 1]); if (v < 0.02f) continue; const auto c = ramp (0.35f + 0.65f * t); const float x = (cx + (t - 0.5f) * S * 2.3f) * q, hh = v * v * horizon * 1.15f, a = v * v * 0.40f; light.haze (x, horizon - hh * 0.25f, 26 * q, hh + 8, c.getFloatRed() * a, c.getFloatGreen() * a, c.getFloatBlue() * a); }
+        const int R = compact ? 26 : 34; const float shift = heat * 0.5f; auto tint = [&] (float hh, float depth) { return ramp (0.02f + shift * 0.5f + jmin (0.8f, std::abs (hh) * (2.6f + 1.5f * density)) + 0.16f * depth); };
+        for (int j = 0; j < R; ++j)
         {
-            float h = 0; for (int k = 0; k < K; ++k) h += am[k] * (cu[k][i] * cv[k][j] + su[k][i] * sv[k][j]); const float u = (float) i * 2 / (G - 1) - 1 - bx, v = (float) j * 2 / (G - 1) - 1 - by, r2 = u * u + v * v; h = 0.36f * h - sag * std::exp (-r2 * 14.0f) + 0.028f * std::exp (-r2 * 4.0f);
-            hmap[(size_t) (j * G + i)] = h;
+            const float v = 1 - 2 * (float) j / (float) (R - 1), depth = (v + 1) * 0.5f, k = D / (D + v * st), sx = S * 1.28f * k, near = 1 - depth; const float x = (v + 1) * 0.5f * (G - 1.01f); const int i = (int) x; const float f = x - (float) i; float a[K], b[K]; for (int m = 0; m < K; ++m) { a[m] = am[m] * lerp (cv[m][i], cv[m][i + 1], f); b[m] = am[m] * lerp (cu[m][i], cu[m][i + 1], f); }
+            const int x0 = (int) std::ceil ((cx - sx) * q), x1 = (int) std::floor ((cx + sx) * q); float last = 0; bool first = true; const float wd = (0.95f + 0.75f * near) * q, base = 0.30f + 0.34f * near + 0.25f * spec.level;
+            for (int xx = x0; xx <= x1; ++xx) { const float u = ((float) xx / q - cx) / sx, hh = height (jlimit (-1.0f, 1.0f, u), a, b, v), y = project (u, v, hh).y * q; const float s = first ? 0 : y - last; first = false; last = y; const auto c = tint (hh, depth); const float edge = jmin (1.0f, (1 - std::abs (u)) * 7), l = (base + jmin (0.9f, std::abs (hh) * 2.4f)) * edge; light.col (xx, y, wd, s, c.getFloatRed() * l, c.getFloatGreen() * l, c.getFloatBlue() * l); }
         }
-        for (int j = 0; j < G; ++j) for (int i = 0; i < G; ++i) { const int a = jmax (0, i - 1), b = jmin (G - 1, i + 1), c = jmax (0, j - 1), d = jmin (G - 1, j + 1); gx[(size_t) (j * G + i)] = (hmap[(size_t) (j * G + b)] - hmap[(size_t) (j * G + a)]) / (float) (b - a); gy[(size_t) (j * G + i)] = (hmap[(size_t) (d * G + i)] - hmap[(size_t) (c * G + i)]) / (float) (d - c); }
-        Image::BitmapData bd (slab, Image::BitmapData::writeOnly); const int w = slab.getWidth(), hh = slab.getHeight(); const auto& f = film(); const float thick = 0.17f, tanT = st / ct, sat = 0.50f + 0.35f * density + 0.15f * spec.level, d0 = hue * 0.9f + time * 0.012f; const float* H = hmap.data();
-        auto sample = [&] (float u, float v, float& dx, float& dy) { const float x = jlimit (1.0f, G - 2.01f, (u + 1) * 0.5f * (G - 1)), y = jlimit (1.0f, G - 2.01f, (v + 1) * 0.5f * (G - 1)); const int i = (int) x, j = (int) y; const float a = x - (float) i, b = y - (float) j; const int o = j * G + i; auto bl = [&] (const float* q) { return lerp (lerp (q[o], q[o + 1], a), lerp (q[o + G], q[o + G + 1], a), b); }; dx = bl (gx.data()); dy = bl (gy.data()); return bl (H); };
-        const float px = 1.0f / S;
-        for (int y = 0; y < hh; ++y)
+        // a few strings run away from the player, so the plane reads as a plane
+        for (int j = 0; j <= 12; ++j) { const float u = -1 + 2 * (float) j / 12; const float top = project (u, 1, 0).y * q, bot = project (u, -1, 0).y * q; for (int y = (int) top; y <= (int) bot; ++y) { const auto o = [&] { const float a = (cy - (float) y / q) / S, v = a * D / (D * ct - a * st); return v; }(); const float k = D / (D + o * st); light.row (y, (cx + S * 1.28f * u * k) * q, 0.8f * q, 0, 0.035f, 0.045f, 0.12f); } }
+    }
+    void strings (float q)
+    {
+        const int n = 17, w = light.w; const float mid = flat.getCentreY() * q, H2 = flat.getHeight() * 0.56f * q, x0 = flat.getX() * q, x1 = flat.getRight() * q; std::vector<float> env ((size_t) w, 0.0f); for (int x = 0; x < w; ++x) { const float t = ((float) x - x0) / (x1 - x0); const float in = jlimit (0.0f, 1.0f, jmin (t, 1 - t) * 14); float v = 0; for (int k = -7; k <= 7; ++k) v += spec.at (t + (float) k * 0.0055f) * (1 - std::abs ((float) k) / 8); env[(size_t) x] = std::pow (v / 8, 1.25f) * 1.15f * in * in * (3 - 2 * in); }
+        for (int k = 0; k < n; ++k)
         {
-            auto* row = reinterpret_cast<PixelARGB*> (bd.getLinePointer (y));
-            for (int x = 0; x < w; ++x)
+            const float o = ((float) k - (n - 1) * 0.5f) / ((n - 1) * 0.5f), a = std::abs (o); float last = 0; bool first = true;
+            for (int x = jmax (1, (int) x0); x < jmin (w, (int) x1); ++x)
             {
-                const Point<float> s { (float) (x + slabBox.getX()) + 0.5f, (float) (y + slabBox.getY()) + 0.5f }; const auto q = unproject (s); float u = q.x, v = q.y, r = 0, g = 0, b = 0, A = 0; const float edge = jmin (1 - std::abs (u), 1 - std::abs (v)), cov = jlimit (0.0f, 1.0f, edge / (px * 1.6f) + 0.5f);
-                if (cov < 1)
-                {
-                    // front face, then the pool of light the slab casts below it
-                    const float fa = (cy - s.y) / S, fh = (fa * (D - st) + D * ct) / (D * st + fa * ct), fk = D / (D - st - fh * ct), fu = (s.x - cx) / (S * fk); const float c2 = jlimit (0.0f, 1.0f, jmin (1 - std::abs (fu), (fh + thick) * 1.2f) / (px * 1.6f) + 0.5f) * (fh < 0.03f ? 1.0f : 0.0f); u = c2 > 0 && v < 0 ? fu : u;
-                    if (c2 > 0 && v < 0) { const float t = jlimit (0.0f, 1.0f, -fh / thick); float dx, dy; const float hv = sample (jlimit (-1.0f, 1.0f, u), -0.98f, dx, dy); const int id = ((int) ((d0 + 0.35f + u * 0.16f + t * 0.22f + hv * 1.2f + dx * 5) * 1023) & 1023) * 3; const float m = 0.38f + 0.30f * t; r = lerp (1, f.c[(size_t) id] / 255.0f, 1 - m); g = lerp (1, f.c[(size_t) id + 1] / 255.0f, 1 - m); b = lerp (1, f.c[(size_t) id + 2] / 255.0f, 1 - m); if (t < 0.10f || t > 0.93f) { r = lerp (r, 1, 0.75f); g = lerp (g, 1, 0.75f); b = lerp (b, 1, 0.75f); } A = 0.90f * c2; }
-                    else { const auto fl = unproject (s, -0.45f); const float rr = std::pow (std::abs (fl.x), 4.0f) + std::pow (std::abs (fl.y), 4.0f); if (rr < 1.6f) { float dx, dy, ex, ey; const float su2 = jlimit (-1.0f, 1.0f, fl.x), sv2 = jlimit (-1.0f, 1.0f, fl.y); sample (su2, sv2, dx, dy); const float h1 = sample (jmin (1.0f, su2 + 0.04f), sv2, ex, ey), h2 = sample (jmax (-1.0f, su2 - 0.04f), sv2, ex, ey), h0 = sample (su2, sv2, ex, ey); const float focus = jlimit (0.0f, 1.0f, 0.45f + 9 * (2 * h0 - h1 - h2)); const int id = ((int) ((d0 + 0.2f + su2 * 0.3f + sv2 * 0.2f + dx * 9) * 1023) & 1023) * 3; r = f.c[(size_t) id] / 255.0f; g = f.c[(size_t) id + 1] / 255.0f; b = f.c[(size_t) id + 2] / 255.0f; A = 0.42f * focus * jlimit (0.0f, 1.0f, (1.6f - rr) * 0.9f); } }
-                }
-                if (cov > 0)
-                {
-                    float dx = 0, dy = 0, hh2 = 0; float uu = jlimit (-1.0f, 1.0f, u), vv = jlimit (-1.0f, 1.0f, v); for (int k = 0; k < 2; ++k) { hh2 = sample (uu, jlimit (-1.0f, 1.0f, v - hh2 * tanT * 0.8f), dx, dy); vv = jlimit (-1.0f, 1.0f, v - hh2 * tanT * 0.8f); }
-                    const float nx = -dx * G * 0.42f, ny = -dy * G * 0.42f, inv = 1.0f / std::sqrt (nx * nx + ny * ny + 1), nz = inv, NX = nx * inv, NY = ny * inv; const float cosv = jlimit (0.05f, 1.0f, -NY * st + nz * ct);     // angle to the eye
-                    const float order = d0 + 0.10f * uu + 0.13f * vv + hh2 * 1.5f + (1 - cosv) * 0.42f; const int id = ((int) ((order - std::floor (order)) * 1023) & 1023) * 3;
-                    const float k = sat * (0.62f + 0.38f * (1 - cosv)); float cr = lerp (1, f.c[(size_t) id] / 255.0f, k), cg = lerp (1, f.c[(size_t) id + 1] / 255.0f, k), cb = lerp (1, f.c[(size_t) id + 2] / 255.0f, k);
-                    // two soft windows reflected in the surface
-                    const float ry = 2 * cosv * NY + st, rx = 2 * cosv * NX; const auto soft = [] (float q) { q = jlimit (0.0f, 1.0f, 1.0f - std::abs (q)); return q * q * (3 - 2 * q); }; const float w1 = soft ((ry - 0.52f - 0.22f * rx + vv * 0.16f) * 4.6f), w2 = soft ((ry - 1.22f + 0.2f * rx) * 7.0f); const float spc = jlimit (0.0f, 1.0f, w1 * 0.9f + w2 * 0.6f), shade = jlimit (0.0f, 1.0f, 1.0f + 0.30f * jmin (0.0f, NX * -0.45f + NY * 0.6f));
-                    const float rim = jlimit (0.0f, 1.0f, 1 - (edge - 0.012f) / 0.018f); cr = lerp (cr * shade, 1, spc); cg = lerp (cg * shade, 1, spc); cb = lerp (cb * shade, 1, spc); cr = lerp (cr, 1, rim * 0.8f); cg = lerp (cg, 1, rim * 0.8f); cb = lerp (cb, 1, rim * 0.8f);
-                    const float al = 0.86f + 0.14f * jmax (spc, rim); r = lerp (r, cr, cov); g = lerp (g, cg, cov); b = lerp (b, cb, cov); A = lerp (A, al, cov);
-                }
-                const auto q8 = [&] (float c) { return (uint8) (jlimit (0.0f, 1.0f, c) * A * 255.0f); }; row[x] = PixelARGB ((uint8) (A * 255.0f), q8 (r), q8 (g), q8 (b));
+                const float t = ((float) x - x0) / (x1 - x0), v = env[(size_t) x], sway = std::sin (time * (2.1f + a) + t * (7 + 3 * a) + (float) k) * 0.05f + std::sin (t * 23 - time * 3.1f + (float) k * 1.3f) * 0.025f * density, y = mid + (std::pow (a, 1.15f) * (o < 0 ? -1.0f : 1.0f) + sway) * v * H2; const float s = first ? 0 : y - last; first = false; last = y; const auto c = ramp (0.03f + v * 1.15f + heat * 0.18f); const float l = lerp (0.13f, 0.72f + 0.8f * v, jmin (1.0f, v * 5)) * (1.15f - 0.5f * a); light.col (x, y, 1.15f * q, s, c.getFloatRed() * l, c.getFloatGreen() * l, c.getFloatBlue() * l);
             }
         }
+        for (int x = jmax (0, (int) x0); x < jmin (w, (int) x1); ++x) { const float v = env[(size_t) x]; const auto c = ramp (0.03f + v * 1.1f + heat * 0.18f); light.col (x, mid, (1.8f + 30 * v) * q, 0, c.getFloatRed() * 0.6f, c.getFloatGreen() * 0.6f, c.getFloatBlue() * 0.6f); }
+    }
+    void aurora (float q)
+    {
+        auto at = [&] (const std::vector<float>& f, float x, float y, int c) { x = jlimit (0.0f, FW - 1.01f, x); y = jlimit (0.0f, FH - 1.01f, y); const int i = (int) x, j = (int) y; const float a = x - (float) i, b = y - (float) j; auto g = [&] (int u, int v) { return f[(size_t) ((v * FW + u) * 3 + c)]; }; return lerp (lerp (g (i, j), g (i + 1, j), a), lerp (g (i, j + 1), g (i + 1, j + 1), a), b); };
+        for (int y = 0; y < FH; ++y) for (int x = 0; x < FW; ++x) { const float u = (float) x / FW, v = (float) y / FH, dx = 0.55f * std::sin (v * 5.2f + time * 0.8f + u * 2.4f) + 0.35f * std::sin (u * 9 - time * 0.6f), dy = 0.62f + 0.30f * std::sin (u * 6.5f + time * 0.5f + v * 2); for (int c = 0; c < 3; ++c) flow2[(size_t) ((y * FW + x) * 3 + c)] = at (flow, (float) x + dx, (float) y + dy, c) * (c == 2 ? 0.989f : c == 0 ? 0.978f : 0.966f); }
+        flow.swap (flow2); for (int x = 0; x < FW; ++x) { const float t = (float) x / (FW - 1), v = spec.at (t), e = v * v * (0.55f + spec.level); if (e < 0.004f) continue; const auto c = ramp (1.05f - v * 0.75f - heat * 0.15f); const float base = FH - 7 - 4 * std::sin (t * 7 + time); for (int k = 0; k < 7; ++k) { const int y = jlimit (0, FH - 1, (int) base - 3 + k); const float d = 1 - std::abs ((float) k - 3) / 4; auto* f = &flow[(size_t) ((y * FW + x) * 3)]; const float hot = jmax (0.0f, v - 0.62f) * 0.8f; f[0] = jmin (2.2f, f[0] + (c.getFloatRed() * 0.17f + hot * 0.12f) * e * d); f[1] = jmin (2.0f, f[1] + (c.getFloatGreen() * 0.17f + hot * 0.12f) * e * d); f[2] = jmin (2.4f, f[2] + (c.getFloatBlue() * 0.17f + hot * 0.12f) * e * d); } }
+        const float sx = (float) FW / (float) light.w, sy = (float) FH / (float) light.h; for (int y = 0; y < light.h; ++y) { const float fy = jmin ((float) FH - 1.01f, (float) y * sy); const int j = (int) fy; const float b = fy - (float) j; const float *r0 = &flow[(size_t) (j * FW * 3)], *r1 = r0 + FW * 3; float* o = &light.px[(size_t) (y * light.w * 3)]; for (int x = 0; x < light.w; ++x) { const float fx = jmin ((float) FW - 1.01f, (float) x * sx); const int i = (int) fx * 3; const float a = fx - (float) (i / 3); for (int c = 0; c < 3; ++c) o[x * 3 + c] = lerp (lerp (r0[i + c], r0[i + 3 + c], a), lerp (r1[i + c], r1[i + 3 + c], a), b); } } (void) q;
     }
 
     void paint (Graphics& g) override
     {
-        // spectrum: glass rods standing behind the slab
-        if (! compact)
-        {
-            const int B = Spectrum::Bands; const float zone = (float) getWidth(); for (int b = 0; b < B; ++b)
-            {
-                const float t = (float) b / (B - 1), v = spec.band[(size_t) b], x = zone * 0.16f + t * zone * 0.68f, base = project (0, 1.05f, 0).y + 6, h = 5 + v * (base - 12); const Rectangle<float> r (x - zone * 0.0034f, base - h, zone * 0.0068f, h); const Colour c = film().at (hue * 0.9f + 0.05f + t * 0.24f, 0.08f);
-                g.setGradientFill (ColourGradient (c.withAlpha (0.35f + 0.6f * v), r.getX(), r.getY(), c.withAlpha (0.05f), r.getX(), r.getBottom(), false)); g.fillRoundedRectangle (r, 2.5f); g.setColour (Colours::white.withAlpha (0.35f + 0.6f * v)); g.fillRoundedRectangle (r.withWidth (1.4f), 0.7f);
-            }
-        }
-        g.setColour (Colours::black); g.drawImageAt (slab, slabBox.getX(), slabBox.getY());
-        auto& e = p().engine; const float X = e.shown[pMatX].load() * 2 - 1, Y = e.shown[pMatY].load() * 2 - 1, Z = e.shown[pMatZ].load(); const auto foot = project (X, Y, 0), top = project (X, Y, 0.08f + Z * 0.42f); const float R = (compact ? 8.0f : 12.0f) * (1.0f - 0.13f * Y);
-        if (host.dragSource() != 0) { for (int a = 0; a < 2; ++a) { const auto q0 = project (a ? X : -1, a ? -1 : Y, 0), q1 = project (a ? X : 1, a ? 1 : Y, 0); g.setColour (col::mod.withAlpha (0.5f)); g.drawLine ({ q0, q1 }, 1.5f); } }
-        for (const auto& b : bits)
-        {
-            if (b.ring) { Path c; const float k = b.size / S; for (int i = 0; i <= 48; ++i) { const float a = kTwoPi * (float) i / 48; const auto q = project (jlimit (-1.0f, 1.0f, X + k * std::cos (a)), jlimit (-1.0f, 1.0f, Y + k * std::sin (a)), 0.01f); i ? c.lineTo (q) : c.startNewSubPath (q); } g.setColour (Colours::white.withAlpha (b.life * 0.85f)); g.strokePath (c, PathStrokeType (2)); continue; }
-            Path q; const float a = b.size, k = 0.35f + 0.65f * std::abs (std::cos (b.spin)); q.addQuadrilateral (b.p.x, b.p.y - a, b.p.x + a * k, b.p.y, b.p.x, b.p.y + a, b.p.x - a * k, b.p.y); const float al = jmin (1.0f, b.life * 1.6f); g.setColour (film().at (b.hue, 0.05f).withAlpha (al * 0.85f)); g.fillPath (q); Path t; t.addTriangle (b.p.x, b.p.y - a, b.p.x - a * k, b.p.y, b.p.x, b.p.y); g.setColour (Colours::white.withAlpha (al * 0.8f)); g.fillPath (t);
-        }
-        // bead: height above the slab is Overtones
-        g.setColour (col::ink.withAlpha (0.55f)); g.drawLine ({ foot, top }, 1.4f); g.fillEllipse (Rectangle<float> (7, 3.4f).withCentre (foot)); const auto br = Rectangle<float> (R * 2, R * 2).withCentre (top);
-        g.setGradientFill (ColourGradient (Colours::white, top.x - R * 0.35f, top.y - R * 0.5f, film().at (hue + 0.4f, 0.0f), top.x + R * 0.5f, top.y + R, true)); g.fillEllipse (br); g.setColour (col::ink); g.drawEllipse (br, dragging ? 2.4f : 1.6f); g.setColour (Colours::white); g.fillEllipse (Rectangle<float> (R * 0.62f, R * 0.44f).withCentre ({ top.x - R * 0.34f, top.y - R * 0.42f }));
+        dens = g.getInternalContext().getPhysicalPixelScaleFactor(); const auto r = getLocalBounds().toFloat(); { Graphics::ScopedSaveState s (g); g.reduceClipRegion (rounded (r, compact ? 5.0f : 14.0f)); if (im.isValid()) g.drawImage (im, r); else g.fillAll (col::glass); }
+        auto& e = p().engine; const float X = e.shown[pMatX].load() * 2 - 1, Y = e.shown[pMatY].load() * 2 - 1, Z = e.shown[pMatZ].load(); const Colour hair = Colours::white.withAlpha (0.20f); const bool dropping = host.dragSource() != 0;
+        // frequency marks for the two spectrum views
+        if (view != Surface) for (float hz : { 100.0f, 1000.0f, 10000.0f }) { const float x = flat.getX() + Spectrum::posOf (hz) * flat.getWidth(); if (x > flat.getRight()) continue; g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.0f), 0, flat.getY() - 10, Colours::white.withAlpha (0.22f), 0, flat.getCentreY(), false)); g.fillRect (x, flat.getY(), 0.8f, flat.getHeight()); g.setColour (col::dim); g.setFont (text (11)); g.drawText (hz < 1000 ? "100 Hz" : String ((int) hz / 1000) + " kHz", Rectangle<float> (x - 30, flat.getBottom() + 4, 60, 14), Justification::centred, false); }
+        // crosshair through the bead, with ticks along the frame
+        { const auto a = place (-1, Y, 0), b = place (1, Y, 0), c = place (X, -1, 0), d = place (X, 1, 0); g.setColour (dropping ? col::mod.withAlpha (0.9f) : hair); g.drawLine ({ a, b }, 0.9f); g.drawLine ({ c, d }, 0.9f); g.setColour (Colours::white.withAlpha (0.13f)); Path f; f.startNewSubPath (place (-1, -1, 0)); f.lineTo (place (1, -1, 0)); f.lineTo (place (1, 1, 0)); f.lineTo (place (-1, 1, 0)); f.closeSubPath(); g.strokePath (f, PathStrokeType (0.9f)); for (int i = 0; i <= 20; ++i) { const float t = -1 + (float) i * 0.1f, l = i % 5 ? 0.02f : 0.045f; g.drawLine ({ place (t, -1, 0), place (t, -1 - l, 0) }, 0.9f); g.drawLine ({ place (-1, t, 0), place (-1 - l * 0.6f, t, 0) }, 0.9f); } }
+        // where the bead has been
+        { Path t; bool f = true; for (size_t i = 0; i < trail.size(); ++i) { const auto& k = trail[(i + (size_t) trailAt) % trail.size()]; const auto s = place (k.x, k.y, 0); f ? t.startNewSubPath (s) : t.lineTo (s); f = false; } if (t.getLength() > 3) glow (g, t, col::teal.withAlpha (0.8f), 1.2f, 0.8f); }
+        const auto foot = place (X, Y, 0), top = view == Surface ? project (X, Y, 0.06f + Z * 0.42f) : foot; const float R = compact ? 5.5f : 7.5f; if (view == Surface) { g.setColour (Colours::white.withAlpha (0.7f)); g.drawLine ({ foot, top }, 1.1f); g.fillEllipse (Rectangle<float> (6, 3).withCentre (foot)); } else { g.setColour (col::teal.withAlpha (0.6f)); g.drawEllipse (Rectangle<float> (2, 2).withCentre (foot).expanded (R + 4 + Z * 22), 1.1f); }
+        g.setGradientFill (ColourGradient (col::teal.withAlpha (0.6f), top.x, top.y, col::teal.withAlpha (0.0f), top.x + R * 3.4f, top.y, true)); g.fillEllipse (Rectangle<float> (R * 6.8f, R * 6.8f).withCentre (top)); g.setColour (dropping ? Colours::white : col::teal); g.fillEllipse (Rectangle<float> (R * 2, R * 2).withCentre (top)); g.setColour (Colours::white.withAlpha (dragging ? 1.0f : 0.75f)); g.drawEllipse (Rectangle<float> (R * 2 + 6, R * 2 + 6).withCentre (top), 1.1f);
         for (int c = 0; c < 4; ++c)
         {
-            const auto r = cornerBox (c); const bool o = corner == c; const String n = matterDefs[(int) p().value (pMat0 + c)].name; g.setFont (bold (compact ? 12.0f : 13.5f)); const float tw = GlyphArrangement::getStringWidth (g.getCurrentFont(), n); const bool right = (c & 1) == 0; auto tr = Rectangle<float> (tw + 18, r.getHeight()).withY (r.getY()); tr.setX (compact ? r.getCentreX() - tr.getWidth() / 2 : right ? r.getRight() - tr.getWidth() : r.getX());
-            g.setColour (Colours::white.withAlpha (o ? 0.95f : 0.55f)); g.fillRoundedRectangle (tr, 7); g.setColour (col::ink); g.drawText (n, tr, Justification::centred, false);
+            const auto b = cornerBox (c); const bool o = corner == c, left = (c & 1) == 0; const String n = matterDefs[(int) p().value (pMat0 + c)].name; g.setColour (o ? Colours::white : col::lit.withAlpha (0.85f)); g.setFont (text (compact ? 12.5f : 14.5f)); g.drawText (n, b, left ? Justification::centredLeft : Justification::centredRight, false); const float tw = textWidth (g.getCurrentFont(), n), yy = b.getBottom() - 1, xa = left ? b.getX() : b.getRight(), xb = left ? xa + tw : xa - tw; const auto k = place (left ? -1.0f : 1.0f, c < 2 ? 1.0f : -1.0f, 0);
+            g.setColour (Colours::white.withAlpha (o ? 0.8f : 0.32f)); g.drawLine (xa, yy, xb, yy, 0.9f); if (view == Surface) g.drawLine (xb, yy, k.x, k.y, 0.9f); g.fillEllipse (Rectangle<float> (4, 4).withCentre (k));
         }
-        if (! compact && chordText.isNotEmpty()) { g.setColour (col::ink); g.setFont (display (30)); g.drawText (chordText, 4, 2, 330, 40, Justification::centredLeft, false); }
+        if (! compact)
+        {
+            for (int i = 0; i < 3; ++i) { static const char* const n[] = { "Surface", "Strings", "Aurora" }; const auto t = tabBox (i); g.setColour (i == view ? col::lit : tabOver == i ? col::lit.withAlpha (0.8f) : col::dim); g.setFont (text (13)); g.drawText (n[i], t, Justification::centred, false); if (i == view) { g.setColour (col::violet.brighter (0.2f)); g.fillRoundedRectangle (t.getX() + 8, t.getBottom() - 2, t.getWidth() - 16, 2, 1); } }
+            if (chordText.isNotEmpty()) { g.setColour (Colours::white); g.setFont (text (30)); g.drawText (chordText, Rectangle<float> (r.getCentreX() - 260, 14, 520, 40), Justification::centred, false); }
+        }
     }
+    Rectangle<float> tabBox (int i) const { return { (float) getWidth() - 236 + (float) i * 74, 12, 72, 24 }; }
     Rectangle<float> cornerBox (int c) const
     {
-        const float u = (c & 1) ? 1.0f : -1.0f, v = c < 2 ? 1.0f : -1.0f; const auto q = project (u, v, 0); const float bw = 130, bh = 25;
-        if (compact) return Rectangle<float> (bw, 22).withCentre ({ jlimit (bw / 2, (float) getWidth() - bw / 2, q.x + u * 8), c < 2 ? q.y - 24 : jmin ((float) getHeight() - 13, project (0, -1, -0.17f).y + 20) });
-        return { u < 0 ? q.x - bw - 8 : q.x + 8, c < 2 ? q.y - 8 : q.y - 16, bw, bh };
+        const float bw = compact ? 116.0f : 150.0f, bh = compact ? 20.0f : 24.0f, m = compact ? 12.0f : 24.0f, w = (float) getWidth(), h = (float) getHeight(); return { (c & 1) ? w - m - bw : m, c < 2 ? (compact ? 8.0f : 46.0f) : h - bh - (compact ? 8.0f : 18.0f), bw, bh };
     }
-    void mouseMove (const MouseEvent& e) override { int c = -1; for (int i = 0; i < 4; ++i) if (cornerBox (i).contains (e.position)) c = i; if (c != corner) { corner = c; repaint(); if (c >= 0) host.readout ("Corner material", matterDefs[(int) p().value (pMat0 + c)].name); else host.readout ({}, {}); } if (c < 0) say(); }
-    void mouseExit (const MouseEvent&) override { corner = -1; host.readout ({}, {}); repaint(); }
-    void say() { host.readout ("Pad", "X " + valueText (pMatX, p().norm (pMatX)) + "   Y " + valueText (pMatY, p().norm (pMatY)) + "   Overtones " + valueText (pMatZ, p().norm (pMatZ))); }
-    void mouseDown (const MouseEvent& e) override { for (int i = 0; i < 4; ++i) if (cornerBox (i).contains (e.position)) { host.pickMatter (i); return; } const auto q = unproject (e.position); if (std::abs (q.x) > 1.08f || std::abs (q.y) > 1.08f) return; dragging = gesture = true; lifting = e.mods.isShiftDown() || e.mods.isPopupMenu(); lift0 = p().norm (pMatZ); p().checkpoint(); for (int i : { pMatX, pMatY, pMatZ }) p().param (i).beginChangeGesture(); mouseDrag (e); }
-    void mouseDrag (const MouseEvent& e) override { if (! dragging) return; if (lifting) p().setNorm (pMatZ, jlimit (0.0f, 1.0f, lift0 - (float) e.getDistanceFromDragStartY() * 0.006f)); else { const auto q = unproject (e.position); p().setNorm (pMatX, jlimit (0.0f, 1.0f, (q.x + 1) * 0.5f)); p().setNorm (pMatY, jlimit (0.0f, 1.0f, (q.y + 1) * 0.5f)); } say(); }
+    void mouseMove (const MouseEvent& e) override { int c = -1, t = -1; for (int i = 0; i < 4; ++i) if (cornerBox (i).contains (e.position)) c = i; if (! compact) for (int i = 0; i < 3; ++i) if (tabBox (i).contains (e.position)) t = i; tabOver = t; if (c != corner) { corner = c; repaint(); if (c >= 0) host.readout ("Corner material", matterDefs[(int) p().value (pMat0 + c)].name); else host.readout ({}, {}); } if (t >= 0) host.readout ("Display", t == 0 ? "The material's standing waves" : t == 1 ? "Energy along the spectrum" : "The spectrum over time"); else if (c < 0) say(); }
+    void mouseExit (const MouseEvent&) override { corner = tabOver = -1; host.readout ({}, {}); repaint(); }
+    void say() { host.readout ("Pad X, Y, Overtones", valueText (pMatX, p().norm (pMatX)) + "  " + valueText (pMatY, p().norm (pMatY)) + "  " + valueText (pMatZ, p().norm (pMatZ))); }
+    void mouseDown (const MouseEvent& e) override { if (! compact) for (int i = 0; i < 3; ++i) if (tabBox (i).contains (e.position)) { view = i; bits.clear(); p().settings().setValue ("view", i); render(); repaint(); return; } for (int i = 0; i < 4; ++i) if (cornerBox (i).contains (e.position)) { host.pickMatter (i); return; } const auto q = unplace (e.position); if (std::abs (q.x) > 1.10f || std::abs (q.y) > 1.12f) return; dragging = gesture = true; lifting = e.mods.isShiftDown() || e.mods.isPopupMenu(); lift0 = p().norm (pMatZ); p().checkpoint(); for (int i : { pMatX, pMatY, pMatZ }) p().param (i).beginChangeGesture(); mouseDrag (e); }
+    void mouseDrag (const MouseEvent& e) override { if (! dragging) return; if (lifting) p().setNorm (pMatZ, jlimit (0.0f, 1.0f, lift0 - (float) e.getDistanceFromDragStartY() * 0.006f)); else { const auto q = unplace (e.position); p().setNorm (pMatX, jlimit (0.0f, 1.0f, (q.x + 1) * 0.5f)); p().setNorm (pMatY, jlimit (0.0f, 1.0f, (q.y + 1) * 0.5f)); } say(); }
     void mouseUp (const MouseEvent&) override { if (gesture) for (int i : { pMatX, pMatY, pMatZ }) p().param (i).endChangeGesture(); dragging = gesture = false; }
     void mouseWheelMove (const MouseEvent&, const MouseWheelDetails& w) override { p().setNorm (pMatZ, jlimit (0.0f, 1.0f, p().norm (pMatZ) + w.deltaY * 0.25f)); say(); }
-    void mouseDoubleClick (const MouseEvent&) override {}
-    float lift0 = 0;
-};
-
-// Small spectrum strip for Design view.
-struct Strip : Component, Ticker
-{
-    Host& host; Spectrum& spec; Strip (Host& h, Spectrum& s) : host (h), spec (s) { host.addTicker (this); setInterceptsMouseClicks (false, false); } ~Strip() override { host.removeTicker (this); }
-    void tick() override { if (isShowing()) repaint(); }
-    void paint (Graphics& g) override
-    {
-        const auto r = getLocalBounds().toFloat(); const int B = Spectrum::Bands; const float w = r.getWidth() / B; for (int b = 0; b < B; ++b) { const float v = spec.band[(size_t) b], h = 2 + v * (r.getHeight() - 3); g.setColour (film().at (0.15f + spec.bright * 0.85f + (float) b / B * 0.24f, 0.08f).withAlpha (0.45f + 0.55f * v)); g.fillRoundedRectangle (r.getX() + (float) b * w + 0.8f, r.getBottom() - h, w - 1.6f, h, 1.5f); }
-    }
 };
 } // namespace prism::ui

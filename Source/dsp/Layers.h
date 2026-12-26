@@ -1,6 +1,7 @@
 #pragma once
 #include "Params.h"
 #include "Calibration.h"
+#include "Wavetable.h"
 
 namespace prism
 {
@@ -51,7 +52,7 @@ struct LayerVoice
 
     static const Bell& bell (int s)
     {
-        static const Bell b[8] = {
+        static const Bell b[16] = {
             { { 1, 1, 2, 4 },            { 1.0f, 0.32f, 0.10f, 0.02f }, { 1, 0.45f, 0.5f, 0.2f },  { 1, 14, 1, 1 },        { 0.75f, 0.45f, 0.3f, 0 },  0.35f },
             { { 1, 2.0f, 3.01f, 5.43f }, { 1.0f, 0.30f, 0.22f, 0.10f }, { 1, 0.7f, 0.5f, 0.3f },   { 3.5f, 2, 1, 1 },      { 0.9f, 0.5f, 0.2f, 0 },    0.8f },
             { { 1, 6.27f, 2, 17.5f },    { 1.0f, 0.20f, 0.12f, 0.05f }, { 1, 0.35f, 0.6f, 0.12f }, { 1, 1, 1, 1 },         { 0.10f, 0, 0, 0 },         0.1f },
@@ -59,8 +60,16 @@ struct LayerVoice
             { { 1, 4.7f, 7.9f, 2 },      { 1.0f, 0.34f, 0.18f, 0.12f }, { 1, 0.3f, 0.2f, 0.5f },   { 1, 1, 1, 7 },         { 0.35f, 0.2f, 0, 0.5f },   0.08f },
             { { 1, 2.0f, 2.76f, 5.4f },  { 0.9f, 0.45f, 0.38f, 0.22f }, { 1, 0.9f, 0.7f, 0.4f },   { 1, 1, 1, 1 },         { 0.05f, 0.05f, 0, 0 },     0.3f },
             { { 1, 3.0f, 6.02f, 9.03f }, { 1.0f, 0.40f, 0.26f, 0.16f }, { 1, 0.9f, 0.8f, 0.7f },   { 2, 1, 1, 1 },         { 0.25f, 0.3f, 0.2f, 0.1f },1.2f },
-            { { 1, 1.003f, 2, 3 },       { 0.7f, 0.55f, 0.10f, 0.05f }, { 1, 0.8f, 0.5f, 0.4f },   { 1, 13, 3, 1 },        { 1.3f, 0.7f, 0.4f, 0 },    0.55f } };
-        return b[s >= 0 && s < 8 ? s : 0];
+            { { 1, 1.003f, 2, 3 },       { 0.7f, 0.55f, 0.10f, 0.05f }, { 1, 0.8f, 0.5f, 0.4f },   { 1, 13, 3, 1 },        { 1.3f, 0.7f, 0.4f, 0 },    0.55f },
+            { { 1, 2.02f, 2.74f, 4.11f }, { 1.0f, 0.42f, 0.36f, 0.20f }, { 1, 0.8f, 0.55f, 0.4f },   { 1.41f, 1, 1, 1 },     { 0.45f, 0.1f, 0, 0 },      0.3f },      // Gamelan
+            { { 1, 2.76f, 5.40f, 8.93f }, { 0.8f, 0.60f, 0.34f, 0.16f }, { 1, 0.75f, 0.45f, 0.25f }, { 1, 1, 1, 1 },         { 0.02f, 0, 0, 0 },         0.2f },      // Wind chime
+            { { 1, 2.0f, 3.0f, 4.2f },   { 1.0f, 0.50f, 0.30f, 0.16f }, { 1, 0.6f, 0.4f, 0.3f },    { 1, 3, 1, 1 },         { 0.12f, 0.25f, 0, 0 },     0.5f },      // Hand bell
+            { { 1, 3.98f, 9.6f, 1.004f }, { 1.0f, 0.22f, 0.07f, 0.35f }, { 1, 0.3f, 0.12f, 0.9f },   { 1, 1, 1, 1 },         { 0.05f, 0, 0, 0 },         0.2f },      // Vibraphone
+            { { 1, 1.5f, 4.03f, 6.71f },  { 0.8f, 0.40f, 0.34f, 0.28f }, { 1, 0.9f, 0.7f, 0.5f },    { 0.5f, 1.5f, 2, 1 },   { 0.9f, 0.6f, 0.3f, 0 },    1.4f },      // Wire
+            { { 1, 2.0f, 4.0f, 7.0f },    { 1.0f, 0.36f, 0.30f, 0.24f }, { 1, 0.6f, 0.5f, 0.3f },    { 7, 5, 3, 1 },         { 0.8f, 0.7f, 0.5f, 0 },    0.25f },     // Digital bell
+            { { 1, 2.41f, 3.93f, 6.2f },  { 0.9f, 0.44f, 0.36f, 0.30f }, { 1, 0.35f, 0.25f, 0.15f }, { 2.9f, 1, 1, 1 },      { 0.5f, 0.2f, 0, 0 },       0.06f },     // Ice
+            { { 1, 2.0f, 1.002f, 3.0f },  { 1.0f, 0.16f, 0.50f, 0.05f }, { 1, 0.7f, 0.95f, 0.4f },   { 1, 1, 1, 1 },         { 0.25f, 0.1f, 0.2f, 0 },   0.6f } };    // Soft keys
+        return b[s >= 0 && s < 16 ? s : 0];
     }
 
     void start (int lay, const LayerSettings& s, float velocity, float f0, float sr, uint32_t seed, const SampleData* sample)
@@ -69,23 +78,26 @@ struct LayerVoice
         fL.reset(); fR.reset(); for (auto& f : form) f.reset(); for (auto& f : mv) f.reset(); op1.z = op2.z = dc.z = 0;
         for (int i = 0; i < kUni; ++i) { ph[i] = rng.uni(); ph2[i] = rng.uni(); }
         for (auto& a : amp) a = 1;
-        if (sound == 8 && smp != nullptr) { pos = (double) (std::max (0.0f, s.shape - 0.5f) * 1.8f * (float) smp->len); return; }
+        if (sound == kSample && smp != nullptr) { pos = (double) (std::max (0.0f, s.shape - 0.5f) * 1.8f * (float) smp->len); return; }
         if (layer == 2) for (float& p : ph) p = sound == 2 ? p : 0.0f;                 // basses start in phase
         if (layer == 4) for (int i = 0; i < kUni; ++i) ph[i] = ph2[i] = 0;
-        if (layer == 1 && sound <= 4) pluck (s, f0, sr);
-        if (layer == 1 && sound == 7) for (float& p : ph) p = 0;
+        if (layer == 1 && isString()) pluck (s, f0, sr);
+        if (layer == 1 && (sound == 7 || sound >= 14)) for (float& p : ph) p = 0;
     }
 
+    bool isString() const { return sound <= 4 || (sound >= 8 && sound <= 13); }
+    int stringRow() const { return sound <= 4 ? sound : sound - 3; }
     void pluck (const LayerSettings& s, float f0, float sr)
     {
-        static const float bright[5] = { 0.35f, 0.95f, 0.55f, 0.85f, 0.25f }, pick[5] = { 0.28f, 0.13f, 0.42f, 0.08f, 0.5f };
+        //                                   Nylon  Steel  Harp   Koto   Pizz   Harps. Sitar  Muted  Glass  Clav   Banjo
+        static const float bright[11] = { 0.35f, 0.95f, 0.55f, 0.85f, 0.25f, 1.00f, 0.90f, 0.70f, 1.00f, 0.80f, 0.95f }, pick[11] = { 0.28f, 0.13f, 0.42f, 0.08f, 0.5f, 0.09f, 0.06f, 0.18f, 0.50f, 0.11f, 0.22f };
         const int n = std::min (kDelay - 8, (int) std::ceil (sr / f0) + 2);
         dl.fill (0.0f); wr = n;
-        const float a = clampf ((0.12f + 0.88f * bright[sound]) * (0.25f + 1.1f * s.colour) * (0.5f + 0.5f * vel), 0.04f, 1.0f);
+        const float a = clampf ((0.12f + 0.88f * bright[stringRow()]) * (0.25f + 1.1f * s.colour) * (0.5f + 0.5f * vel), 0.04f, 1.0f);
         float z = 0, mean = 0; std::array<float, kDelay> x {};
         for (int i = 0; i < n; ++i) { z += a * (rng.bi() - z); x[(size_t) i] = z; mean += z; }
         mean /= (float) n;
-        const int pk = std::max (1, (int) (pick[sound] * (float) n)); float e = 0;
+        const int pk = std::max (1, (int) (pick[stringRow()] * (float) n)); float e = 0;
         for (int i = 0; i < n; ++i) { const float v = (x[(size_t) i] - mean) - 0.85f * (x[(size_t) ((i + n - pk) % n)] - mean); dl[(size_t) i] = v; e += v * v; }
         const float g = 0.42f / std::sqrt (e / (float) n + 1.0e-9f);
         for (int i = 0; i < n; ++i) dl[(size_t) i] *= g;
@@ -95,11 +107,11 @@ struct LayerVoice
     void render (float* L, float* R, int n, float fA, float fB, const LayerSettings& s, float sr)
     {
         const float dt = (float) n / sr, inv = 1.0f / sr; const float f = 0.5f * (fA + fB);
-        if (sound == 8) { sampler (L, R, n, f, s, sr); return; }
+        if (sound == kSample) { sampler (L, R, n, f, s, sr); return; }
         switch (layer)
         {
-            case 0: synth (L, R, n, f, s, sr, inv); break;
-            case 1: if (sound <= 4) string (L, R, n, f, s, sr); else pluckElectric (L, R, n, f, s, sr, inv, dt); break;
+            case 0: if (sound >= 8) table (L, R, n, f, s, sr, inv); else synth (L, R, n, f, s, sr, inv); break;
+            case 1: if (isString()) string (L, R, n, f, s, sr); else pluckElectric (L, R, n, f, s, sr, inv, dt); break;
             case 2: bass (L, R, n, f, s, sr, inv, dt); break;
             case 3: vocal (L, R, n, f, s, sr, inv, dt); break;
             default: bells (L, R, n, f, s, sr, inv, dt); break;
@@ -255,11 +267,24 @@ private:
         }
     }
 
+    void table (float* L, float* R, int n, float f, const LayerSettings& s, float sr, float inv)
+    {
+        const auto& w = Wavetables::get(); const int t0 = sound - 8; unison (5, 1 + 22 * s.width, s.width);
+        aux += 0.13f * (float) n * inv; if (aux >= 1) aux -= 1;
+        const float pos = clampf (s.shape + 0.02f * fsin (aux), 0, 1) * (Wavetables::Frames - 1.001f); const int f0 = (int) pos; const float mix = pos - (float) f0; const int lv = Wavetables::level (f, sr); const float* a = w.at (t0, f0, lv); const float* b = w.at (t0, f0 + 1, lv);
+        const float fc = cutoff (s.colour, f, sr) * (0.6f + 0.4f * vel); fL.set (fc, 0.75f, sr); fR.set (fc, 0.75f, sr);
+        for (int i = 0; i < n; ++i)
+        {
+            float l = 0, r = 0; for (int u = 0; u < nUni; ++u) { const float o = w.read (a, b, mix, ph[u]); ph[u] += std::min (0.45f, f * det[u] * inv); if (ph[u] >= 1) ph[u] -= 1; l += o * gl[u]; r += o * gr[u]; }
+            L[i] = fL.lp (l); R[i] = fR.lp (r);
+        }
+    }
+
     void string (float* L, float* R, int n, float f, const LayerSettings& s, float sr)
     {
-        static const float life[5] = { 0.9f, 1.6f, 1.5f, 1.0f, 0.22f }, damp[5] = { 0.42f, 0.16f, 0.30f, 0.12f, 0.5f };
-        const float t60 = std::max (0.05f, s.decay * life[sound] * 1.5f);
-        const float g = std::pow (10.0f, -3.0f / (f * t60)), d = clampf (damp[sound] * (1.5f - s.colour), 0.02f, 0.5f);
+        static const float life[11] = { 0.9f, 1.6f, 1.5f, 1.0f, 0.22f, 1.2f, 2.0f, 0.30f, 2.6f, 0.8f, 0.45f }, damp[11] = { 0.42f, 0.16f, 0.30f, 0.12f, 0.5f, 0.06f, 0.10f, 0.34f, 0.02f, 0.18f, 0.14f }; const int k0 = stringRow(); const bool buzz = sound == 9, clav = sound == 12;
+        const float t60 = std::max (0.05f, s.decay * life[k0] * 1.5f);
+        const float g = std::pow (10.0f, -3.0f / (f * t60)), d = clampf (damp[k0] * (1.5f - s.colour), 0.02f, 0.5f);
         const float len = clampf (sr / f - d, 4.0f, (float) kDelay - 6.0f); const int il = (int) len; const float fr = len - (float) il;
         const float bend = 1.0f + s.shape * 0.6f;
         for (int i = 0; i < n; ++i)
@@ -267,10 +292,11 @@ private:
             auto at = [&] (int k) { return dl[(size_t) ((wr - k) & (kDelay - 1))]; };
             const float y0 = at (il - 1), y1 = at (il), y2 = at (il + 1), y3 = at (il + 2);      // third-order Lagrange
             const float a = fr + 1, x = y0 * (-(a - 1) * (a - 2) * (a - 3) / 6) + y1 * (a * (a - 2) * (a - 3) * 0.5f) + y2 * (-a * (a - 1) * (a - 3) * 0.5f) + y3 * (a * (a - 1) * (a - 2) / 6);
-            const float y = g * ((1 - d) * x + d * ksPrev); ksPrev = x;
+            float y = g * ((1 - d) * x + d * ksPrev); ksPrev = x; if (buzz) { const float lim = 0.16f + 0.25f * (1 - s.shape); if (y > lim) y = lim + (y - lim) * 0.35f; }
             dl[(size_t) (wr & (kDelay - 1))] = y; wr = (wr + 1) & (kDelay - 1);
             // Shape adds body: a slightly later tap gives a second pickup and stereo width
             const float tap = at (std::max (2, (int) (len * (0.18f + 0.2f * s.shape))));
+            if (clav) { const float o = x - at (std::max (2, il / 2)); aux += 0.35f * (o - aux); L[i] = (o + aux * s.width * 0.3f) * bend; R[i] = (o - aux * s.width * 0.3f) * bend; continue; }
             L[i] = (x + tap * s.width * 0.6f) * bend; R[i] = (x - tap * s.width * 0.6f) * bend;
         }
     }
@@ -303,7 +329,8 @@ private:
         }
         else
         {
-            static const float ratio[4] = { 1, 3.98f, 9.2f, 2.0f }, lev[4] = { 1, 0.35f, 0.16f, 0.12f }, dk[4] = { 1, 0.22f, 0.07f, 0.4f };
+            static const float R3[3][4] = { { 1, 3.98f, 9.2f, 2.0f }, { 1, 5.6f, 11.3f, 2.0f }, { 1, 2.0f, 3.01f, 4.02f } }, V3[3][4] = { { 1, 0.35f, 0.16f, 0.12f }, { 1, 0.30f, 0.12f, 0.05f }, { 0.9f, 0.55f, 0.34f, 0.18f } }, D3[3][4] = { { 1, 0.22f, 0.07f, 0.4f }, { 1.4f, 0.14f, 0.05f, 0.3f }, { 1.6f, 0.9f, 0.5f, 0.35f } };
+            const int m0 = sound == 14 ? 1 : sound == 15 ? 2 : 0; const float* ratio = R3[m0]; const float* lev = V3[m0]; const float* dk = D3[m0];
             for (int k = 0; k < 4; ++k) if (f * ratio[k] < sr * 0.45f)
             {
                 const float g0 = amp[k], g1 = g0 * std::exp (-dt / (0.35f * s.decay * dk[k] + 0.005f)); amp[k] = g1;
@@ -352,6 +379,46 @@ private:
                 for (int i = 0; i < n; ++i) { const float d = f * inv; ph[0] += d; if (ph[0] >= 1) ph[0] -= 1; ph2[0] = ph[0]; L[i] = R[i] = softClip (fL.lp ((2 * ph[0] - 1 - polyBlep (ph[0], d)) * 0.8f) + 0.35f * fsin (ph2[0])); }
                 break;
             }
+            case 8:
+            {
+                // Acid: saw into a screaming filter
+                const float env = std::exp (-t / (0.06f + 0.4f * s.shape)); fL.set (clampf (cutoff (s.colour * 0.42f, f * 2, sr) * (1 + 14 * env * vel), 40, sr * 0.44f), 7.0f, sr);
+                for (int i = 0; i < n; ++i) { const float d = f * inv; ph[0] += d; if (ph[0] >= 1) ph[0] -= 1; L[i] = R[i] = softClip (fL.lp ((2 * ph[0] - 1 - polyBlep (ph[0], d)) * 0.5f) * 1.6f); }
+                break;
+            }
+            case 9:
+            {
+                // Hoover: three detuned pulse-saws with a falling pitch start
+                unison (5, 18 + 40 * s.shape, std::max (0.3f, s.width)); const float f2 = f * (1 + 0.5f * std::exp (-t / 0.06f)); fL.set (fc * 2, 0.9f, sr); fR.set (fc * 2, 0.9f, sr); aux += 5.1f * (float) n * inv; aux -= std::floor (aux);
+                for (int i = 0; i < n; ++i) { float l = 0, r = 0; for (int u = 0; u < 5; ++u) { const float d = f2 * det[u] * inv, pw = 0.5f + 0.35f * fsin (aux + 0.2f * (float) u); ph[u] += d; if (ph[u] >= 1) ph[u] -= 1; const float q = ph[u] + 1 - pw, q2 = q >= 1 ? q - 1 : q; const float o = (2 * ph[u] - 1 - polyBlep (ph[u], d)) - (2 * q2 - 1 - polyBlep (q2, d)); l += o * gl[u]; r += o * gr[u]; } L[i] = fL.lp (l * 0.7f); R[i] = fR.lp (r * 0.7f); }
+                break;
+            }
+            case 10: { const float idx = (0.04f + 0.4f * s.colour) * (0.35f + 0.65f * std::exp (-t / 0.25f)); for (int i = 0; i < n; ++i) { ph[0] += f * inv; if (ph[0] >= 1) ph[0] -= 1; L[i] = R[i] = fsin (ph[0] + 2 + idx * fsin (ph[0] * (s.shape < 0.5f ? 1.0f : 2.0f))); } break; }
+            case 11:
+            {
+                const float env = std::exp (-t / (0.05f + 0.2f * s.shape)); fL.set (clampf (cutoff (s.colour * 0.55f, f * 2, sr) * (0.4f + 7 * env * vel), 40, sr * 0.45f), 1.1f, sr);
+                for (int i = 0; i < n; ++i) { const float d = f * inv; ph[0] += d; if (ph[0] >= 1) ph[0] -= 1; const float q = ph[0] >= 0.5f ? ph[0] - 0.5f : ph[0] + 0.5f, sq = (ph[0] < 0.5f ? 1.0f : -1.0f) + polyBlep (ph[0], d) - polyBlep (q, d); L[i] = R[i] = fL.lp (sq * 0.7f + (2 * ph[0] - 1 - polyBlep (ph[0], d)) * 0.4f) + 0.25f * fsin (ph[0]); }
+                break;
+            }
+            case 12:
+            {
+                const float sw = 0.5f + 0.5f * fsin (t * (1.5f + 5 * s.shape)); form[0].set (lerp (300, 850, sw), 5, sr); form[1].set (lerp (750, 1900, sw) * (0.7f + 0.6f * s.colour), 7, sr);
+                for (int i = 0; i < n; ++i) { const float d = f * inv; ph[0] += d; if (ph[0] >= 1) ph[0] -= 1; const float x = 2 * ph[0] - 1 - polyBlep (ph[0], d); L[i] = R[i] = softClip (form[0].bpn (x) * 2.0f + form[1].bpn (x) * 1.5f + 0.5f * fsin (ph[0])); }
+                break;
+            }
+            case 13:
+                unison (7, 24 + 60 * s.shape, std::max (0.6f, s.width)); fL.set (fc * 1.3f, 0.9f, sr); fR.set (fc * 1.3f, 0.9f, sr);
+                for (int i = 0; i < n; ++i) { float l = 0, r = 0; for (int u = 0; u < 7; ++u) { const float d = f * det[u] * inv, o = 2 * ph[u] - 1 - polyBlep (ph[u], d); ph[u] += d; if (ph[u] >= 1) ph[u] -= 1; l += o * gl[u]; r += o * gr[u]; } aux2 += f * inv; if (aux2 >= 1) aux2 -= 1; const float b0 = fsin (aux2) * 0.6f; L[i] = fL.lp (l) + b0; R[i] = fR.lp (r) + b0; }
+                break;
+            case 14:
+            {
+                const float click = std::exp (-t / 0.004f) * (0.3f + 1.2f * s.colour);
+                for (int i = 0; i < n; ++i) { ph[0] += f * (1 + 3 * std::exp (-t / 0.012f)) * inv; ph[0] -= std::floor (ph[0]); L[i] = R[i] = softClip (fsin (ph[0]) * (1 + 1.5f * s.shape)) + click * rng.bi() * 0.5f; }
+                break;
+            }
+            case 15:
+                fL.set (fc * 2, 0.8f, sr); for (int i = 0; i < n; ++i) { ph[0] += f * inv; if (ph[0] >= 1) ph[0] -= 1; L[i] = R[i] = fL.lp (fsin (4 + (0.25f + 1.6f * s.shape) * fsin (ph[0]) + 0.08f)) * 0.8f + 0.35f * fsin (ph[0]); }
+                break;
             default:
             {
                 // Donk: a hard FM pipe hit over a sine
@@ -365,27 +432,32 @@ private:
 
     void vocal (float* L, float* R, int n, float f, const LayerSettings& s, float sr, float inv, float dt)
     {
-        static const float F[5][5] = { { 800, 1200, 2900, 3900, 4950 }, { 480, 1950, 2800, 3700, 4950 }, { 290, 2240, 3000, 3900, 4950 }, { 450, 830, 2830, 3800, 4950 }, { 330, 720, 2700, 3800, 4950 } };
-        static const float G[5][5] = { { 1, 0.55f, 0.16f, 0.13f, 0.05f }, { 1, 0.45f, 0.26f, 0.12f, 0.05f }, { 1, 0.36f, 0.24f, 0.14f, 0.05f }, { 1, 0.42f, 0.09f, 0.08f, 0.03f }, { 1, 0.28f, 0.06f, 0.05f, 0.02f } };
+        static const float F[9][5] = { { 800, 1200, 2900, 3900, 4950 }, { 480, 1950, 2800, 3700, 4950 }, { 290, 2240, 3000, 3900, 4950 }, { 450, 830, 2830, 3800, 4950 }, { 330, 720, 2700, 3800, 4950 },
+                                       { 740, 1750, 2700, 3800, 4950 }, { 640, 1190, 2600, 3700, 4950 }, { 500, 1350, 1700, 3400, 4600 }, { 270, 1000, 2300, 3400, 4600 } };
+        static const float G[9][5] = { { 1, 0.55f, 0.16f, 0.13f, 0.05f }, { 1, 0.45f, 0.26f, 0.12f, 0.05f }, { 1, 0.36f, 0.24f, 0.14f, 0.05f }, { 1, 0.42f, 0.09f, 0.08f, 0.03f }, { 1, 0.28f, 0.06f, 0.05f, 0.02f }, { 1, 0.5f, 0.2f, 0.12f, 0.05f }, { 1, 0.45f, 0.12f, 0.1f, 0.04f }, { 1, 0.5f, 0.4f, 0.08f, 0.03f }, { 1, 0.06f, 0.03f, 0.02f, 0.01f } };
         static const float B[5] = { 85, 100, 130, 150, 190 };
         float va = 0, vb = 0, mix = 0;
         if (sound < 5) va = vb = (float) sound;
         else if (sound == 5) { va = 0; vb = 3; mix = 0.45f; }
         else if (sound == 6) { const float x = 1 - std::exp (-t / 0.16f); if (x < 0.5f) { va = 4; vb = 0; mix = x * 2; } else { va = 0; vb = 2; mix = (x - 0.5f) * 1.6f; } }
-        const float shift = std::exp2 ((s.shape - 0.5f) * 1.5f), bright = 0.3f + 1.4f * s.colour;
+        else if (sound >= 8 && sound <= 11) va = vb = (float) (sound - 3);
+        else if (sound == 13) { va = 0; vb = 2; mix = 0.25f; }
+        else if (sound == 14 || sound == 15) { static const int seq[6] = { 4, 0, 2, 5, 3, 1 }; const float q = t * (sound == 14 ? 4.2f : 1.6f); const int k = (int) q; mix = clampf ((q - (float) k) * 3.0f, 0, 1); va = (float) seq[k % 6]; vb = (float) seq[(k + 1) % 6]; }
+        const bool airy = sound == 7 || sound == 15, robot = sound == 12;
+        const float shift = std::exp2 ((s.shape - 0.5f) * 1.5f + (sound == 13 ? 0.42f : 0.0f)), bright = 0.3f + 1.4f * s.colour;
         const int ia = (int) va, ib = (int) vb;
         float g[5];
         for (int k = 0; k < 5; ++k)
         {
             float fr = lerp (F[ia][k], F[ib][k], mix) * shift; if (k == 0) fr = std::max (fr, f * 1.01f);
             g[k] = lerp (G[ia][k], G[ib][k], mix) * (k == 0 ? 1.0f : std::pow (bright, 0.6f + 0.35f * (float) k)) * (fr < sr * 0.44f ? 1.0f : 0.0f);
-            const float q = std::max (1.5f, fr / (B[k] * shift * 1.25f)); form[k].set (fr, q, sr); mv[k].set (fr * 1.012f, q, sr);
+            const float q = std::max (1.5f, fr / (B[k] * shift * (robot ? 0.7f : 1.25f))); form[k].set (fr, q, sr); mv[k].set (fr * 1.012f, q, sr);
         }
-        const bool choir = sound == 5; unison (choir ? 5 : 3, choir ? 24 : 7, s.width);
-        const float breath = sound == 7 ? 1.0f : 0.05f + 0.05f * s.colour, tone = sound == 7 ? 0.12f : 1.0f;
+        const bool choir = sound == 5; unison (choir ? 5 : robot ? 1 : 3, choir ? 24 : 7, s.width);
+        const float breath = airy ? 1.0f : robot ? 0.0f : 0.05f + 0.05f * s.colour, tone = airy ? 0.12f : 1.0f;
         op1.setHz (900 + 5200 * s.colour * s.colour, sr); op2.a = op1.a;
         const float scoop = sound == 6 ? 1.0f - 0.05f * std::exp (-t / 0.05f) : 1.0f;
-        const float vib = clampf ((t - 0.25f) / 0.6f, 0, 1) * 0.0075f;
+        const float vib = robot ? 0.0f : clampf ((t - 0.25f) / 0.6f, 0, 1) * 0.0075f;
         for (int i = 0; i < n; ++i)
         {
             aux += 5.4f * inv; if (aux >= 1) aux -= 1;
@@ -397,7 +469,7 @@ private:
                 l += o * gl[u]; r += o * gr[u];
             }
             const float nz = rng.bi() * breath;
-            l = op1.lp (l) * tone + nz; r = op2.lp (r) * tone + (choir || sound == 7 ? rng.bi() * breath : nz);
+            l = op1.lp (l) * tone + nz; r = op2.lp (r) * tone + (choir || airy ? rng.bi() * breath : nz);
             float yl = 0, yr = 0;
             for (int k = 0; k < 5; ++k) { yl += form[k].bpn (l) * g[k]; yr += mv[k].bpn (r) * g[k]; }
             L[i] = yl * 2.2f; R[i] = yr * 2.2f;

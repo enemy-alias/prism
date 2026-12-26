@@ -53,4 +53,4 @@ jobs:
         run: |
           TAG="build-${{ github.run_number }}"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "Already published by another runner"; exit 0; fi
-          gh release create "$TAG" dist/PRISM-AU.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "PRISM 1.0.${{ github.run_number }}" --notes "Audio Unit for macOS 11 or later, Apple silicon and Intel. Engine tests, plug-in tests, and auval passed." || gh release view "$TAG" --repo "$GITHUB_REPOSITORY"
+          gh release create "$TAG" dist/PRISM-AU.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "PRISM 1.1.${{ github.run_number }}" --notes "Audio Unit for macOS 11 or later, Apple silicon and Intel. Engine tests, plug-in tests, and auval passed." || gh release view "$TAG" --repo "$GITHUB_REPOSITORY"

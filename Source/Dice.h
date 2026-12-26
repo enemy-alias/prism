@@ -21,7 +21,6 @@ private:
     {
         if (open (MdChords)) chords();
         const auto& defs = params();
-        const std::array<int, 6> before { (int) p.get (layerP (0, LSound)), (int) p.get (layerP (1, LSound)), (int) p.get (layerP (2, LSound)), (int) p.get (layerP (3, LSound)), (int) p.get (layerP (4, LSound)), 0 };
         for (int i = 0; i < kParams; ++i)
         {
             const auto& q = defs[(size_t) i]; if (! open (q.module) || ! q.dice || i == pChordOn || i == pLeading) continue;
@@ -30,10 +29,11 @@ private:
             stepped (i, q);
         }
         for (int l = 0; l < kLayers; ++l)                                     // a loaded sample stays unless Dice moves off it; an empty one is never chosen
-            if (open (MdSynth + l) && (int) p.get (layerP (l, LSound)) == 8 && p.samples[(size_t) (2 + l)].file.empty()) p.set (layerP (l, LSound), before[(size_t) l] == 8 ? 0.0f : (float) before[(size_t) l]);
+            if (open (MdSynth + l) && (int) p.get (layerP (l, LSound)) == kSample && p.samples[(size_t) (2 + l)].file.empty()) p.set (layerP (l, LSound), (float) rng.range (kSample));
         if (open (MdStack)) stack();
         if (open (MdGrains)) grains();
         if (open (MdModulation)) modulation();
+        character();
         if (only < 0) effectsOrder();
         balance();
     }
@@ -58,9 +58,11 @@ private:
             if (! rng.chance (d * 0.45f)) return; const int home = l == 2 ? -1 : 0;
             p.set (i, (float) (rng.chance (0.6f) ? home : home + (d > 0.6f ? rng.range (3) - 1 : (l == 2 ? 0 : rng.range (2))))); return;
         }
-        if (i == pShOn || i == pOtOn || i == pSdOn || i == pStOn || i == pChOn)
+        if (i == pArOn) { if (only == MdArp) p.set (i, 1); return; }
+        if (i == pGrainSync || i == pGrainWindow) { if (rng.chance (discrete() * 0.6f)) p.set (i, rng.chance (0.7f) ? 0.0f : (float) (1 + rng.range (i == pGrainSync ? 1 : 3))); return; }
+        if (i == pShOn || i == pOtOn || i == pSdOn || i == pStOn || i == pChOn || i == pEqOn || i == pGlOn || i == pCrOn || i == pFlOn)
         {
-            if (! rng.chance (discrete() * 0.7f)) return; const float odds = i == pShOn ? 0.92f : i == pOtOn ? 0.7f : i == pSdOn ? 0.65f : 0.45f; p.set (i, rng.chance (odds) ? 1.0f : 0.0f); return;
+            if (! rng.chance (discrete() * 0.7f)) return; const float odds = i == pShOn ? 0.92f : i == pOtOn ? 0.7f : i == pSdOn ? 0.65f : i == pGlOn ? 0.06f + 0.24f * d : i == pCrOn ? 0.12f + 0.15f * d : i == pEqOn ? 0.3f : i == pFlOn ? 0.45f : 0.45f; p.set (i, rng.chance (odds) ? 1.0f : 0.0f); return;
         }
         if (! rng.chance (discrete() * (i == pShInterval ? 0.6f : 1.0f))) return;
         if (i == pShInterval) { static const int w[8] = { 1, 1, 1, 1, 2, 3, 0, 2 }; p.set (i, (float) w[rng.range (d > 0.5f ? 8 : 5)]); return; }
@@ -149,14 +151,20 @@ private:
 
     void modulation()
     {
-        static const int friendly[] = { pMatX, pMatY, pMatZ, pGrainMorph, pGrainPosA, pGrainPosB, pGrainSize, pGrainDensity, pGrainSpray, pGrainOctave, pMatStrike, pMatFeed, pMatDecay, pShShimmer, pSdSpread, pSdSmear, pStDrive, pOtDepth, pGrainColour, pGrainWidth };
+        static const int friendly[] = { pMatX, pMatY, pMatZ, pGrainMorph, pGrainPosA, pGrainPosB, pGrainSize, pGrainDensity, pGrainSpray, pGrainOctave, pMatStrike, pMatFeed, pMatDecay, pShShimmer, pSdSpread, pSdSmear, pStDrive, pOtDepth, pGrainColour, pFlCutoff };
         for (auto& s : p.seq) if (rng.chance (discrete())) { const bool stepsOnly = rng.chance (0.5f); for (auto& v : s) v = stepsOnly ? (rng.chance (0.4f) ? 1.0f : 0.0f) : (float) (rng.range (9) - 4) / 4.0f; }
+        for (auto& c : p.drawn) if (rng.chance (discrete()))        // new hand-drawn shapes: a few harmonics, or random steps
+        {
+            const bool blocks = rng.chance (0.35f); float a[4], ph[4], hold = rng.bi(), pk = 0.01f; for (int k = 0; k < 4; ++k) { a[k] = rng.bi() / (float) (k + 1); ph[k] = rng.uni(); }
+            for (int k = 0; k < kDrawn; ++k) { if (blocks) { if (k % 4 == 0) hold = rng.bi(); c[(size_t) k] = hold; } else { float v = 0; for (int h = 0; h < 4; ++h) v += a[h] * fsin ((float) (k * (h + 1)) / kDrawn + ph[h]); c[(size_t) k] = v; } pk = std::max (pk, std::fabs (c[(size_t) k])); }
+            for (auto& v : c) v /= pk;
+        }
         if (! rng.chance (0.08f + 0.92f * d)) { for (auto& r : p.routes) if (r.src != 0) r.amt = clampf (r.amt * (1 + 0.12f * rng.gauss()), -1, 1); return; }
         const int n = 2 + rng.range (3 + (int) (d * 6)); p.routes = {};
         for (int i = 0; i < n; ++i)
         {
-            Route r; r.src = 1 + rng.range (d > 0.5f ? 12 : 8);
-            if (r.src == SWheel || r.src == SPressure) r.src = SRandom;
+            static const int pool[17] = { SLfo1, SLfo2, SLfo3, SEnv1, SEnv2, SSeq1, SSeq2, SLfo4, SEnv3, SVelocity, SKey, SRandom, SChaosX, SChaosY, SFollower, SNotePos, SChaosX };
+            Route r; r.src = pool[rng.range (d > 0.5f ? 17 : 9)]; if (rng.chance (0.10f + 0.25f * d)) { static const int vias[5] = { SEnv2, SEnv3, SLfo3, SWheel, SVelocity }; r.via = vias[rng.range (5)]; }
             const int pick = rng.range (28);
             if (pick < 20) r.dst = friendly[pick];
             else { const int l = rng.range (kLayers); r.dst = layerP (l, pick < 25 ? LColour : LShape); }
@@ -167,15 +175,31 @@ private:
     void effectsOrder()
     {
         if (! rng.chance (clampf ((d - 0.4f) * 1.3f, 0, 0.8f))) return;
-        for (int m = MdShimmer; m <= MdChorus; ++m) if (locked[(size_t) m]) return;
+        for (int m : fxModule) if (locked[(size_t) m]) return;
         for (int i = kFx - 1; i > 0; --i) std::swap (p.fxOrder[(size_t) i], p.fxOrder[(size_t) rng.range (i + 1)]);
+    }
+
+    // Dice character: pulls envelopes and layer choice towards a kind of sound, and leaves the rest to chance.
+    void character()
+    {
+        const int c = (int) p.get (pCharacter); if (c == 0 || only >= 0) return;
+        struct Env { float a0, a1, d0, d1, s0, s1, r0, r1; }; static const Env e[kCharacters] = { {}, { 0.25f, 1.2f, 1, 3, 0.7f, 1, 1, 3 }, { 0.001f, 0.004f, 0.25f, 1.4f, 0, 0.1f, 0.2f, 0.8f }, { 0.001f, 0.006f, 0.9f, 3, 0, 0.35f, 0.25f, 0.8f }, { 0.002f, 0.02f, 0.3f, 1, 0.6f, 1, 0.1f, 0.4f }, { 0.001f, 0.01f, 0.2f, 0.9f, 0.3f, 0.9f, 0.08f, 0.25f }, { 0.1f, 1.5f, 1, 4, 0.5f, 1, 1.5f, 5 } };
+        const Env& q = e[c]; auto pick = [&] (float a, float b) { return a * std::pow (std::max (b, 1.0e-4f) / std::max (a, 1.0e-4f), rng.uni()); };
+        for (int l = 0; l < kLayers; ++l) if (open (MdSynth + l)) { p.set (layerP (l, LAttack), pick (q.a0, q.a1)); p.set (layerP (l, LDecay), pick (q.d0, q.d1)); p.set (layerP (l, LSustain), lerp (q.s0, q.s1, rng.uni())); p.set (layerP (l, LRelease), pick (q.r0, q.r1)); }
+        if (open (MdGrains)) { p.set (pGrainAttack, pick (std::max (q.a0, 0.004f), q.a1)); p.set (pGrainRelease, pick (q.r0, q.r1)); }
+        if (open (MdStack))
+        {
+            static const float want[kCharacters][kColumns] = { {}, { 0.8f, 0.05f, 0.4f, 0.7f, 0.2f, 0.9f }, { 0.2f, 0.95f, 0.5f, 0.1f, 0.5f, 0.2f }, { 0.15f, 0.3f, 0.6f, 0.1f, 0.98f, 0.15f }, { 0.98f, 0.1f, 0.2f, 0.4f, 0.2f, 0.1f }, { 0.3f, 0.1f, 1, 0.05f, 0.05f, 0.05f }, { 0.3f, 0.1f, 0.2f, 0.4f, 0.2f, 1 } };
+            for (int k = 0; k < kColumns; ++k) { const bool on = rng.chance (want[c][k]); for (int t = 0; t < kTones; ++t) if (! on || k != 2) p.set (mixP (t, k, 0), on ? 0.5f + 0.25f * rng.uni() : 0.0f); else p.set (mixP (t, k, 0), t == 0 ? 0.8f : 0.0f); }
+        }
+        if (c == 5 && open (MdBass)) p.set (layerP (2, LOct), -1);
     }
 
     // Keep a roll from landing silent.
     void balance()
     {
         float sum = 0; for (int c = 0; c < kColumns; ++c) { const float lv = c < kLayers ? p.p[(size_t) layerP (c, LLevel)] : p.p[(size_t) pGrainLevel]; for (int t = 0; t < 4; ++t) sum += lv * p.p[(size_t) mixP (t, c, 0)]; }
-        if (sum < 0.5f && open (MdStack)) for (int t = 0; t < kTones; ++t) { p.set (mixP (t, 0, 0), 0.6f); p.set (mixP (t, 4, 0), 0.55f); }
+        if (sum < ((int) p.get (pCharacter) == 5 ? 0.3f : 0.5f) && open (MdStack)) for (int t = 0; t < kTones; ++t) { p.set (mixP (t, 0, 0), 0.6f); p.set (mixP (t, 4, 0), 0.55f); }
     }
 };
 } // namespace prism

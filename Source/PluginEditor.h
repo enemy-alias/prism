@@ -1,5 +1,5 @@
 #pragma once
-#include "ui/DesignView.h"
+#include "ui/Overlays.h"
 
 namespace prism
 {
@@ -13,10 +13,11 @@ public:
     void show (bool design, int page = -1);
     bool isInterestedInFileDrag (const juce::StringArray&) override;
     void filesDropped (const juce::StringArray&, int x, int y) override;
+    void overlay (int which); void stageView (int); void pickSource (int);      // used by the tests
     void step();                    // one interface frame; also used by the tests
     struct Root;
 private:
     void timerCallback() override { step(); }
-    Processor& proc; ui::Look look; std::unique_ptr<Root> root;
+    Processor& proc; ui::Look look; std::unique_ptr<Root> root; bool ready = false;
 };
 } // namespace prism

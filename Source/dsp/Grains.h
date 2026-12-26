@@ -87,7 +87,7 @@ inline std::shared_ptr<SampleData> renderFactorySample (int index)
 // ---- granular playback for one chord note ---------------------------------------------------------------------
 struct GrainEvent { float pan, pos, pitch; int slot; };
 
-struct GrainSettings { float morph, posA, posB, scan, size, density, spray, pitch, octave, reverse, width, colour; };
+struct GrainSettings { float morph, posA, posB, scan, size, density, spray, pitch, octave, reverse, width, colour; int window = 0; bool even = false; };
 
 struct GrainVoice
 {
@@ -107,7 +107,7 @@ struct GrainVoice
         next -= secs; scanPos += secs * s.scan;
         while (next <= 0)
         {
-            next += (0.55f + 0.9f * rng.uni()) / density;
+            next += (s.even ? 1.0f : 0.55f + 0.9f * rng.uni()) / density;
             // Grain Morph sets the odds that each new grain is cut from B instead of A
             const bool useB = rng.uni() < s.morph; const SampleData* d = useB ? (B ? B : A) : (A ? A : B);
             if (d == nullptr || d->len < 64) continue;
@@ -134,7 +134,15 @@ struct GrainVoice
             for (int i = 0; i < n; ++i)
             {
                 if (x.ph >= 1) { x.on = false; break; }
-                const float w = 4.0f * x.ph * (1 - x.ph), v = x.s->read (x.pos) * w * (2.0f - w) ;
+                float w;
+                switch (s.window)
+                {
+                    case 1: w = std::min (1.0f, x.ph * 40.0f) * (1 - x.ph) * (1 - x.ph) * (1 - x.ph) * 1.6f; break;       // Percussive
+                    case 2: w = std::min (1.0f, (1 - x.ph) * 40.0f) * x.ph * x.ph * x.ph * 1.6f; break;                  // Swell
+                    case 3: w = std::min (1.0f, std::min (x.ph, 1 - x.ph) * 12.0f) * 0.8f; break;                         // Flat
+                    default: w = 4.0f * x.ph * (1 - x.ph); w *= 2.0f - w; break;
+                }
+                const float v = x.s->read (x.pos) * w;
                 x.ph += x.dph; x.pos += x.inc; L[i] += v * x.gl; R[i] += v * x.gr;
             }
         }

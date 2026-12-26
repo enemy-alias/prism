@@ -8,6 +8,7 @@ inline Patch initPatch()
 {
     Patch p; const auto& d = params(); for (int i = 0; i < kParams; ++i) p.set (i, d[(size_t) i].def);
     p.key = 0; p.scale = 0; p.size = 2; p.chords = buildChordMap (0, 0, 2); p.progKey = { 5, 7, 4, 9, 5, 7, 0, 4 }; p.progLen.fill (4);
+    for (int l = 0; l < kLfos; ++l) for (int k = 0; k < kDrawn; ++k) { const float x = (float) k / kDrawn; p.drawn[(size_t) l][(size_t) k] = l == 0 ? 1 - 2 * std::fabs (2 * x - 1) : l == 1 ? std::exp (-5 * x) * 2 - 1 : l == 2 ? ((k / 4) & 1 ? -1.0f + x : 1 - x) : 0.65f * fsin (x) + 0.45f * fsin (x * 3); }
     p.samples[0].factory = 0; p.samples[1].factory = 4;
     p.seq[0] = { 1, 0, 0.5f, 0, 1, 0, 0.5f, 0.25f, 1, 0, 0.5f, 0, 1, 0, 0.5f, 0.25f }; p.seq[1] = { 0, 0.25f, 0.5f, 0.75f, 1, 0.75f, 0.5f, 0.25f, 0, -0.25f, -0.5f, -0.75f, -1, -0.75f, -0.5f, -0.25f };
     return p;
@@ -42,7 +43,16 @@ struct B
     B& delay (float mix, float fb = 0.35f, float time = 0.62f, float spread = 0.3f, float smear = 0.2f) { p.set (pSdOn, mix > 0); p.set (pSdMix, mix); p.set (pSdFeedback, fb); p.p[(size_t) pSdTime] = time; p.set (pSdSpread, spread); p.set (pSdSmear, smear); return *this; }
     B& sat (float drive, float mix = 0.6f, float even = 0.3f) { p.set (pStOn, 1); p.set (pStDrive, drive); p.set (pStMix, mix); p.set (pStHarm, even); return *this; }
     B& chorus (float mix, float rate = 0.6f, float depth = 0.4f) { p.set (pChOn, 1); p.set (pChMix, mix); p.set (pChRate, rate); p.set (pChDepth, depth); return *this; }
-    B& route (int s, int d, float a) { p.routes[(size_t) nr++] = { s, d, a }; return *this; }
+    B& route (int s, int d, float a, int via = 0) { p.routes[(size_t) nr++] = { s, d, a, via }; return *this; }
+    B& filter (int type, float hz, float res = 0.25f, float env = 0.25f, float drive = 0.1f, float key = 0.4f, float spread = 0) { p.set (pFlOn, 1); p.set (pFlType, (float) type); p.set (pFlCutoff, hz); p.set (pFlRes, res); p.set (pFlEnv, env); p.set (pFlDrive, drive); p.set (pFlKey, key); p.set (pFlSpread, spread); return *this; }
+    B& env (int i, float a, float d, float s, float r) { p.set (envP (i, 0), a); p.set (envP (i, 1), d); p.set (envP (i, 2), s); p.set (envP (i, 3), r); return *this; }
+    B& lfo (int i, int shape, float rate, bool sync = false, float fade = 0) { p.p[(size_t) lfoP (i, 0)] = sync ? rate / (kDivs - 1) : rate; p.set (lfoP (i, 1), (float) shape); p.set (lfoP (i, 2), sync); p.set (lfoP (i, 4), fade); return *this; }
+    B& arp (int mode, int div, float gate = 0.6f, int oct = 1, float swing = 0, float ratchet = 0) { p.set (pArOn, 1); p.set (pArMode, (float) mode); p.set (pArRate, (float) div); p.set (pArGate, gate); p.set (pArOct, (float) oct); p.set (pArSwing, swing); p.set (pArRatchet, ratchet); return *this; }
+    B& eq (float lo, float mid, float hi, float midHz = 1400) { p.set (pEqOn, 1); p.set (pEqLow, lo); p.set (pEqMid, mid); p.set (pEqHigh, hi); p.set (pEqMidF, midHz); return *this; }
+    B& glitch (float chance, int div = 9, float rev = 0.3f, float pitch = 0.2f) { p.set (pGlOn, 1); p.set (pGlChance, chance); p.set (pGlRate, (float) div); p.set (pGlReverse, rev); p.set (pGlPitch, pitch); return *this; }
+    B& crush (float bits, float hz, float mix) { p.set (pCrOn, 1); p.set (pCrBits, bits); p.set (pCrRate, hz); p.set (pCrMix, mix); return *this; }
+    B& steps (int i, std::array<float, kSeqSteps> v, int n = 16, int div = 11) { p.seq[(size_t) i] = v; p.set (pSeq0 + i * 3, (float) n); p.set (pSeq0 + i * 3 + 1, (float) div); return *this; }
+    B& window (int w, bool even = false) { p.set (pGrainWindow, (float) w); p.set (pGrainSync, even); return *this; }
 };
 }
 
@@ -90,6 +100,10 @@ inline std::vector<Patch> factoryPresets()
         .matter (35, 42, 40, 44, 0.4f, 0.4f, 0.5f, 0.45f, 0.6f).harmony (5, 4, 1, { 0, 6, 3, 0, 0, 6, 1, 4 }, 0).reverb (0.35f, 1.2f, 0.2f, 0.16f).ott (0.45f).sat (0.3f).chorus (0.3f).delay (0.12f).p);
     v.push_back (B ("Wavefold lead").use (Sy, Root, 0.95f).use (Vo, Root, 0.5f).use (Be, Root, 0.6f).set (pGlide, 70).sound (Sy, 7, 0.75f, 0.5f, 0.004f, 0.8f, 0.85f, 0.25f).sound (Vo, 0, 0.8f, 0.7f, 0.01f, 0.6f, 0.7f, 0.25f).sound (Be, 1, 0.7f, 0.5f)
         .matter (0, 17, 43, 6, 0.4f, 0.7f, 0.6f, 0.5f, 0.6f, 0.4f).harmony (0, 0, 2, { 3, 4, 2, 5, 3, 4, 0, 2 }).reverb (0.45f, 2, 0.35f, 0.24f).ott (0.5f).sat (0.3f).delay (0.22f, 0.4f, 0.62f).route (SLfo1, layerP (0, LShape), 0.15f).p);
+    static const char* const cat[20] = { "Pads", "Leads", "Keys", "Vocal", "Pads", "Plucks", "Leads", "Keys", "Vocal", "Keys", "Leads", "Pads", "Plucks", "Textures", "Bass", "Keys", "Vocal", "Keys", "Bass", "Leads" };
+    for (size_t i = 0; i < v.size(); ++i) v[i].category = cat[i];
+    auto add = [&] (const char* c, B b) { b.p.category = c; v.push_back (b.p); };
+#include "FactoryPresets.inc"
     return v;
 }
 } // namespace prism

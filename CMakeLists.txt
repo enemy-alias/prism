@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.22)
 if(NOT DEFINED PRISM_BUILD)
   set(PRISM_BUILD 0)
 endif()
-project(PRISM VERSION 1.0.${PRISM_BUILD} LANGUAGES C CXX)
+project(PRISM VERSION 1.1.${PRISM_BUILD} LANGUAGES C CXX)
 if(APPLE)
   enable_language(OBJCXX)
 endif()
@@ -40,7 +40,7 @@ juce_add_plugin(PRISM
   FORMATS ${PRISM_FORMATS}
   PRODUCT_NAME "PRISM")
 
-juce_add_binary_data(PrismData SOURCES Resources/fonts/PrismText.ttf Resources/fonts/PrismBold.ttf Resources/fonts/PrismDisplay.ttf)
+juce_add_binary_data(PrismData SOURCES Resources/fonts/Coda.ttf)
 
 target_sources(PRISM PRIVATE Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/dsp/Engine.cpp)
 set_source_files_properties(Source/dsp/Engine.cpp Source/PluginEditor.cpp PROPERTIES COMPILE_OPTIONS "-O3;-ffast-math")
