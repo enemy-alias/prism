@@ -6,7 +6,7 @@ on:
 permissions: { contents: write }
 jobs:
   look:
-    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-26, macos-15-intel] } }
+    strategy: { fail-fast: false, matrix: { os: [macos-26] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 9
     steps:
@@ -17,7 +17,7 @@ jobs:
           C=~/Library/Audio/Plug-Ins/Components; mkdir -p $C out; system_profiler SPDisplaysDataType | grep -i resol || true
           for V in $(cat tests/mac/builds); do for Z in 0.7 2; do
             echo "== $V at size $Z"; rm -rf $C/PRISM.component; curl -fsSL -o p.zip https://github.com/enemy-alias/prism/releases/download/$V/PRISM-AU.zip; ditto -x -k p.zip $C/; killall -9 AudioComponentRegistrar AUHostingServiceXPC_arrow AUHostingServiceXPC || true; sleep 2
-            find ~/Library -name "PRISM*settings*" 2>/dev/null | while read F; do sed -i '' "s/name=.scale. val=.[0-9.]*./name=\\"scale\\" val=\\"$Z\\"/" "$F"; cat "$F"; done
+            F=~/Library/"Application Support/inter_mission/PRISM"; mkdir -p "$F"; echo "<?xml version='1.0' encoding='UTF-8'?><PROPERTIES><VALUE name='scale' val='$Z'/></PROPERTIES>" > "$F/PRISM.settings"
             ./live out/$V-$Z > out/$V-$Z.txt 2>&1 & H=$!; for i in $(seq 1 40); do kill -0 $H 2>/dev/null || break; sleep 1; if [ $i = 7 ]; then for P in $(pgrep -f AUHosting); do sudo sample $P 2 -file out/$V-$Z-$P.sample.txt >/dev/null 2>&1 || true; done; fi; done; kill -9 $H 2>/dev/null || true; cat out/$V-$Z.txt
           done; done
           sudo chown -R $(whoami) out; ls ~/Library/Logs/DiagnosticReports; cp ~/Library/Logs/DiagnosticReports/*.ips out/ 2>/dev/null || true
