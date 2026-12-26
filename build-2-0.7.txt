@@ -1,0 +1,4 @@
+unit ready, render error none
+window ready after 0.62 s: 1, 1180 x 760, peak 0.70
+ 1337  76.5 /System/Library/Frameworks/AudioToolbox.framework/XPCServices/AUHostingServiceXPC.xpc/Contents/MacOS/AUHosti
+done
